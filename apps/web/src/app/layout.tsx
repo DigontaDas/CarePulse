@@ -3,7 +3,7 @@ import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 
 export const metadata: Metadata = {
-  title: 'CarePulse — Multi-Branch Healthcare & Diagnostic Operations',
+  title: 'CarePulse',
   description:
     'Conflict-free scheduling, real-time clinical queue tracking, four-eyes diagnostic reporting, and transactional billing across branches.',
 };
