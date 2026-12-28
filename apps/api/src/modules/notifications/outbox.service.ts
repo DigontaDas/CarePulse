@@ -35,6 +35,8 @@ export async function enqueueNotification(client: TxClient | typeof prisma, inpu
 
 let workerTimer: NodeJS.Timeout | null = null;
 let isProcessing = false;
+let dbDownLogged = false;
+let consecutiveDbFailures = 0;
 
 export async function processPendingOutboxBatch(batchSize = 25): Promise<number> {
   if (isProcessing) return 0;
@@ -50,6 +52,12 @@ export async function processPendingOutboxBatch(batchSize = 25): Promise<number>
       orderBy: { createdAt: 'asc' },
       take: batchSize,
     });
+
+    if (dbDownLogged) {
+      console.log('[OutboxWorker] Database connection restored; resuming outbox delivery.');
+      dbDownLogged = false;
+      consecutiveDbFailures = 0;
+    }
 
     for (const item of pending) {
       try {
@@ -96,16 +104,36 @@ export async function processPendingOutboxBatch(batchSize = 25): Promise<number>
 
 export function startOutboxWorker(): void {
   if (workerTimer || env.NODE_ENV === 'test') return;
-  workerTimer = setInterval(() => {
-    processPendingOutboxBatch().catch((err) => {
-      console.error('[OutboxWorker] batch error:', err);
-    });
-  }, env.OUTBOX_POLL_INTERVAL_MS);
+
+  const scheduleNext = () => {
+    const backoffFactor = Math.min(8, Math.pow(2, consecutiveDbFailures));
+    const delay = consecutiveDbFailures > 0 ? Math.min(30000, env.OUTBOX_POLL_INTERVAL_MS * backoffFactor) : env.OUTBOX_POLL_INTERVAL_MS;
+    workerTimer = setTimeout(() => {
+      processPendingOutboxBatch()
+        .catch((err) => {
+          const isInitErr = err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'PrismaClientInitializationError';
+          if (isInitErr) {
+            consecutiveDbFailures += 1;
+            if (!dbDownLogged) {
+              console.warn('[OutboxWorker] Database unreachable — backing off outbox polling until PostgreSQL is online.');
+              dbDownLogged = true;
+            }
+          } else {
+            console.error('[OutboxWorker] batch error:', err);
+          }
+        })
+        .finally(() => {
+          if (workerTimer) scheduleNext();
+        });
+    }, delay);
+  };
+
+  scheduleNext();
 }
 
 export function stopOutboxWorker(): void {
   if (workerTimer) {
-    clearInterval(workerTimer);
+    clearTimeout(workerTimer);
     workerTimer = null;
   }
 }

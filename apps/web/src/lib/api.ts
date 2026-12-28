@@ -84,10 +84,17 @@ export async function apiRequest<T = unknown>(path: string, opts: RequestOptions
   }
 
   const text = await res.text();
-  const parsed = text ? JSON.parse(text) : {};
+  let parsed: Record<string, unknown> = {};
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      parsed = { error: { code: 'NON_JSON_RESPONSE', message: text.slice(0, 200) } };
+    }
+  }
 
   if (!res.ok) {
-    const errObj = parsed?.error ?? {};
+    const errObj = (parsed?.error ?? {}) as { code?: string; message?: string; details?: unknown };
     throw new ApiError(
       res.status,
       errObj.code ?? 'API_ERROR',

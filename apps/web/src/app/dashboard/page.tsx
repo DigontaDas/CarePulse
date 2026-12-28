@@ -18,6 +18,7 @@ import { apiRequest } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import type { AnalyticsOverview, Appointment, LabOrder } from '@/lib/types';
 import { StatusBadge, formatCents, formatUtcDateTime } from '@/components/StatusBadge';
+import { OdometerNumber } from '@/components/CraftPrimitives';
 
 interface MyQueueCard {
   id: string;
@@ -155,15 +156,19 @@ export default function DashboardHomePage() {
                 <div className="mt-5 grid grid-cols-3 gap-4 border-y border-white/10 py-4">
                   <div>
                     <div className="font-mono text-[10px] uppercase text-teal-200">Your Serial</div>
-                    <div className="mt-1 font-display text-4xl font-extrabold tabular-nums text-amber-300">
-                      #{q.tokenNumber}
-                    </div>
+                    <OdometerNumber
+                      value={q.tokenNumber}
+                      prefix="#"
+                      className="mt-1 font-display text-4xl font-extrabold text-amber-300"
+                    />
                   </div>
                   <div>
                     <div className="font-mono text-[10px] uppercase text-teal-200">Now Serving</div>
-                    <div className="mt-1 font-display text-4xl font-extrabold tabular-nums">
-                      {q.nowServingToken ? `#${q.nowServingToken}` : '—'}
-                    </div>
+                    <OdometerNumber
+                      value={q.nowServingToken}
+                      prefix="#"
+                      className="mt-1 font-display text-4xl font-extrabold"
+                    />
                   </div>
                   <div>
                     <div className="font-mono text-[10px] uppercase text-teal-200">Est. Wait</div>

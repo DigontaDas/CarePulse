@@ -121,16 +121,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     loadBranches();
 
-    apiRequest<{ data: { accessToken: string; user: AuthUser } }>('/auth/refresh', {
-      method: 'POST',
-      skipAuthRetry: true,
-    })
+    apiRequest<{ data: { authenticated: boolean; accessToken: string | null; user: AuthUser | null } }>(
+      '/auth/session',
+      {
+        method: 'POST',
+        skipAuthRetry: true,
+      }
+    )
       .then((res) => {
         if (!active) return;
-        setAccessToken(res.data.accessToken);
-        setUser(res.data.user);
-        setupLiveSocket(res.data.user);
-        refreshNotifications();
+        if (res.data.authenticated && res.data.accessToken && res.data.user) {
+          setAccessToken(res.data.accessToken);
+          setUser(res.data.user);
+          setupLiveSocket(res.data.user);
+          refreshNotifications();
+        } else {
+          setAccessToken(null);
+          setUser(null);
+        }
       })
       .catch(() => {
         if (!active) return;

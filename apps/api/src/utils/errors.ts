@@ -62,6 +62,13 @@ export class UnprocessableError extends AppError {
 }
 
 export function translatePrismaError(err: unknown): AppError | null {
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    return new AppError(
+      503,
+      'DATABASE_UNAVAILABLE',
+      'PostgreSQL database is currently unreachable. Ensure PostgreSQL is running and migrations have been applied.'
+    );
+  }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       const target = Array.isArray(err.meta?.target) ? err.meta.target.join(', ') : String(err.meta?.target ?? '');

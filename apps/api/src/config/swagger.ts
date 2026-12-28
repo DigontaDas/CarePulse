@@ -72,6 +72,9 @@ export const swaggerSpec = {
         responses: { 201: { description: 'Patient registered & signed in' }, 409: { description: 'Email or phone already in use' } },
       },
     },
+    '/auth/session': {
+      post: { tags: ['Auth'], security: [], summary: 'Quiet session check & refresh rotation (returns 200 authenticated:false if unauthenticated)', responses: { 200: { description: 'Session state' } } },
+    },
     '/auth/refresh': {
       post: { tags: ['Auth'], security: [], summary: 'Rotate httpOnly refresh token with reuse detection', responses: { 200: { description: 'Rotated tokens' } } },
     },

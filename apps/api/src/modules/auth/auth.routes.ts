@@ -84,6 +84,32 @@ authRouter.post(
   })
 );
 
+// Quiet boot session check so public pages never produce 401 console errors when logged out
+authRouter.post(
+  '/session',
+  asyncHandler(async (req, res) => {
+    const rawToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    if (!rawToken) {
+      res.json({ data: { authenticated: false, accessToken: null, user: null } });
+      return;
+    }
+    try {
+      const result = await rotateRefreshToken(rawToken);
+      setRefreshCookie(res, result.rawRefreshToken, result.expiresAt);
+      res.json({
+        data: {
+          authenticated: true,
+          accessToken: result.accessToken,
+          user: result.authUser,
+        },
+      });
+    } catch {
+      res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+      res.json({ data: { authenticated: false, accessToken: null, user: null } });
+    }
+  })
+);
+
 authRouter.post(
   '/refresh',
   asyncHandler(async (req, res) => {

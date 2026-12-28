@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
+import { DisabledActionHint, FieldError } from '@/components/CraftPrimitives';
 
 export default function RegisterPage() {
   const { branches, register } = useAuth();
@@ -22,7 +23,7 @@ export default function RegisterPage() {
     address: '',
     branchId: '',
   });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ msg: string; fix: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function onSubmit(e: React.FormEvent) {
@@ -30,7 +31,10 @@ export default function RegisterPage() {
     setError(null);
     const chosenBranch = form.branchId || branches[0]?.id;
     if (!chosenBranch) {
-      setError('Please wait for branches to load or verify the API server is running.');
+      setError({
+        msg: 'Clinic branches could not be loaded yet.',
+        fix: 'Ensure PostgreSQL and the API server are running, then reload this page.',
+      });
       return;
     }
     setSubmitting(true);
@@ -38,20 +42,43 @@ export default function RegisterPage() {
       await register({ ...form, branchId: chosenBranch });
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Registration failed');
+      if (err instanceof ApiError && err.code === 'EMAIL_EXISTS') {
+        setError({
+          msg: 'That email address is already registered.',
+          fix: 'Use the Sign In link above or enter a different email address.',
+        });
+      } else if (err instanceof ApiError && err.code === 'PHONE_EXISTS') {
+        setError({
+          msg: 'A portal account is already linked to this phone number.',
+          fix: 'Sign in with your existing account or double-check the phone number.',
+        });
+      } else if (err instanceof ApiError && err.code === 'DATABASE_UNAVAILABLE') {
+        setError({
+          msg: 'PostgreSQL database is currently offline.',
+          fix: 'Start PostgreSQL (docker compose up -d), deploy migrations, and retry.',
+        });
+      } else {
+        setError({
+          msg: err instanceof ApiError ? err.message : 'Unable to complete registration.',
+          fix: 'Check your details above and try again.',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-canvas clinical-grid-bg px-4 py-10">
+    <div className="min-h-screen bg-surface-subtle/50 px-4 py-10">
       <div className="mx-auto max-w-xl">
         <div className="mb-6 flex items-center justify-between">
-          <Link href="/" className="font-display text-lg font-bold text-ink">
-            CarePulse
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#04392C] font-display text-sm font-extrabold text-white">
+              CP
+            </span>
+            <span className="font-display text-lg font-bold text-[#04392C]">CarePulse</span>
           </Link>
-          <Link href="/login" className="text-xs font-semibold text-teal-deep hover:underline">
+          <Link href="/login" className="text-xs font-semibold text-[#04392C] hover:underline">
             Already registered? Sign In →
           </Link>
         </div>
@@ -63,75 +90,89 @@ export default function RegisterPage() {
             visited as a walk-in, entering the same phone number links your existing records automatically.
           </p>
 
-          {error && (
-            <div className="mt-4 rounded-lg border border-crimson/30 bg-crimson-soft px-3.5 py-2.5 text-xs font-medium text-crimson">
-              {error}
-            </div>
-          )}
+          {error && <FieldError message={error.msg} fix={error.fix} />}
 
           <form onSubmit={onSubmit} className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-ink">Full Name</label>
+              <label htmlFor="reg-name" className="block text-xs font-semibold text-ink">
+                Full Name
+              </label>
               <input
+                id="reg-name"
                 required
                 value={form.fullName}
                 onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                 placeholder="e.g., Nadia Karim"
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Email</label>
+              <label htmlFor="reg-email" className="block text-xs font-semibold text-ink">
+                Email
+              </label>
               <input
+                id="reg-email"
                 type="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Password (min 8 chars)</label>
+              <label htmlFor="reg-password" className="block text-xs font-semibold text-ink">
+                Password (min 8 chars)
+              </label>
               <input
+                id="reg-password"
                 type="password"
                 required
                 minLength={8}
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Phone (Unique MPI Key)</label>
+              <label htmlFor="reg-phone" className="block text-xs font-semibold text-ink">
+                Phone (Unique MPI Key)
+              </label>
               <input
+                id="reg-phone"
                 required
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 placeholder="+15554009999"
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Date of Birth</label>
+              <label htmlFor="reg-dob" className="block text-xs font-semibold text-ink">
+                Date of Birth
+              </label>
               <input
+                id="reg-dob"
                 type="date"
                 required
                 value={form.dateOfBirth}
                 onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Gender</label>
+              <label htmlFor="reg-gender" className="block text-xs font-semibold text-ink">
+                Gender
+              </label>
               <select
+                id="reg-gender"
                 value={form.gender}
                 onChange={(e) => setForm({ ...form, gender: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               >
                 <option value="FEMALE">Female</option>
                 <option value="MALE">Male</option>
@@ -140,20 +181,26 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Blood Group</label>
+              <label htmlFor="reg-blood" className="block text-xs font-semibold text-ink">
+                Blood Group
+              </label>
               <input
+                id="reg-blood"
                 value={form.bloodGroup}
                 onChange={(e) => setForm({ ...form, bloodGroup: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-ink">Primary / Home Branch</label>
+              <label htmlFor="reg-branch" className="block text-xs font-semibold text-ink">
+                Primary / Home Branch
+              </label>
               <select
+                id="reg-branch"
                 value={form.branchId || branches[0]?.id || ''}
                 onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -161,16 +208,21 @@ export default function RegisterPage() {
                   </option>
                 ))}
               </select>
+              {branches.length === 0 && (
+                <div className="mt-1.5">
+                  <DisabledActionHint reason="Waiting for clinic branches from API — confirm PostgreSQL is running." />
+                </div>
+              )}
             </div>
 
             <div className="sm:col-span-2">
               <button
                 type="submit"
-                disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#D94826] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#b8381b] disabled:opacity-60"
+                disabled={submitting || branches.length === 0}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#D94826] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#b8381b] disabled:opacity-50"
               >
-                {submitting ? 'Creating MPI Identity...' : 'Complete Registration'}
-                <ArrowRight className="h-4 w-4" />
+                <span>{submitting ? 'Creating MPI Identity...' : 'Complete Registration'}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </form>

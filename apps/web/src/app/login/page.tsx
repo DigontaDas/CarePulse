@@ -74,10 +74,20 @@ export default function LoginPage() {
           msg: 'Email or password did not match any active CarePulse account.',
           fix: 'Double-check your email or use CarePulse@2026 with any of the 7 seeded demo accounts.',
         });
+      } else if (err instanceof ApiError && err.code === 'DATABASE_UNAVAILABLE') {
+        setError({
+          msg: 'PostgreSQL database is currently offline or not migrated.',
+          fix: 'Start PostgreSQL (docker compose up -d), run npm run db:deploy && npm run db:seed, then retry.',
+        });
+      } else if (err instanceof ApiError) {
+        setError({
+          msg: err.message,
+          fix: 'Check server status or try again in a moment.',
+        });
       } else {
         setError({
-          msg: err instanceof ApiError ? err.message : 'Unable to reach the CarePulse API server.',
-          fix: 'Verify the backend server is running on port 4000 and retry.',
+          msg: 'Unable to reach the CarePulse API server on port 4000.',
+          fix: 'Start the API server with npm run dev:api and retry.',
         });
       }
     } finally {
