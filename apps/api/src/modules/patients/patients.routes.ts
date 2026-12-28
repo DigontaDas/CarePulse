@@ -204,7 +204,23 @@ patientsRouter.get(
       throw new NotFoundError('Patient record not found');
     }
 
-    res.json({ data: patient });
+    // Apply Minimum Necessary PHI partitioning by role
+    const role = req.user!.role;
+    const sanitized = {
+      ...patient,
+      labOrders:
+        role === 'FINANCE_ADMIN' || role === 'RECEPTIONIST'
+          ? patient.labOrders.map((o) => ({
+              ...o,
+              resultData: null,
+              techNotes: null,
+              reviewNotes: null,
+            }))
+          : patient.labOrders,
+      invoices: ['LAB_TECH', 'PATHOLOGIST'].includes(role) ? [] : patient.invoices,
+    };
+
+    res.json({ data: sanitized });
   })
 );
 
@@ -218,7 +234,7 @@ patientsRouter.patch(
     const patientId = String(req.params.id);
     const { expectedVersion, reason, ...fields } = req.body as z.infer<typeof updatePatientSchema>;
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
       const current = await tx.patientProfile.findUnique({ where: { id: patientId } });
       if (!current) {
         throw new NotFoundError('Patient record not found');
@@ -245,19 +261,11 @@ patientsRouter.patch(
           where: { id: patientId },
           include: { registeredBranch: { select: { id: true, code: true, name: true } } },
         });
-        await writeAuditLog(tx, {
-          actorId: req.user!.id,
-          actorRole: req.user!.role,
+        return {
+          conflict: true as const,
+          latest,
           branchId: req.user!.branchId ?? current.registeredBranchId,
-          entityType: 'PatientProfile',
-          entityId: patientId,
-          action: 'CONFLICT_REJECTED',
-          beforeState: { attemptedVersion: expectedVersion, currentVersion: latest?.version },
-          reason: reason ?? 'Optimistic lock version mismatch',
-          requestId: req.requestId,
-          ipAddress: req.ip,
-        });
-        throw new OptimisticLockError('PatientProfile', latest);
+        };
       }
 
       const fresh = await tx.patientProfile.findUniqueOrThrow({
@@ -295,9 +303,26 @@ patientsRouter.patch(
         ipAddress: req.ip,
       });
 
-      return fresh;
+      return { conflict: false as const, fresh };
     });
 
-    res.json({ data: updated });
+    if (outcome.conflict) {
+      // Persist audit log outside the rolled-back transaction so security/compliance conflicts are never lost
+      await writeAuditLog(prisma, {
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        branchId: outcome.branchId,
+        entityType: 'PatientProfile',
+        entityId: patientId,
+        action: 'CONFLICT_REJECTED',
+        beforeState: { attemptedVersion: expectedVersion, currentVersion: outcome.latest?.version },
+        reason: reason ?? 'Optimistic lock version mismatch',
+        requestId: req.requestId,
+        ipAddress: req.ip,
+      });
+      throw new OptimisticLockError('PatientProfile', outcome.latest);
+    }
+
+    res.json({ data: outcome.fresh });
   })
 );
