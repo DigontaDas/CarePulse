@@ -188,6 +188,15 @@ doctorsRouter.post(
     if (req.user!.role === 'DOCTOR' && req.user!.doctorProfileId !== doctorId) {
       throw new ForbiddenError('Doctors may only create schedule overrides for their own profile.');
     }
+    if (req.user!.role === 'RECEPTIONIST') {
+      if (!req.user!.branchId) {
+        throw new ForbiddenError('Branch assignment required for reception schedule overrides.');
+      }
+      if (body.branchId && body.branchId !== req.user!.branchId) {
+        throw new ForbiddenError('Receptionists may only create schedule overrides for their assigned branch.');
+      }
+      body.branchId = req.user!.branchId;
+    }
 
     const startAt = new Date(body.startAt);
     const endAt = new Date(body.endAt);

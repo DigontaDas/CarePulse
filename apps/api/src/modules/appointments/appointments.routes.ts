@@ -340,6 +340,10 @@ appointmentsRouter.patch(
       if (req.user!.role === 'PATIENT' && existing.patientId !== req.user!.patientProfileId) {
         throw new ForbiddenError('Cannot reschedule another patient appointment');
       }
+      if (req.user!.role === 'RECEPTIONIST') {
+        assertBranchScope(req.user!, existing.branchId);
+        if (body.branchId) assertBranchScope(req.user!, body.branchId);
+      }
       if (!['CONFIRMED', 'RESCHEDULE_REQUIRED'].includes(existing.status)) {
         throw new BadRequestError(`Cannot reschedule an appointment in status ${existing.status}`);
       }
@@ -465,6 +469,12 @@ appointmentsRouter.patch(
 
       if (req.user!.role === 'PATIENT' && existing.patientId !== req.user!.patientProfileId) {
         throw new ForbiddenError('Cannot cancel another patient appointment');
+      }
+      if (req.user!.role === 'RECEPTIONIST') {
+        assertBranchScope(req.user!, existing.branchId);
+      }
+      if (req.user!.role === 'DOCTOR' && existing.doctorId !== req.user!.doctorProfileId) {
+        throw new ForbiddenError('Doctors can only cancel their own appointments.');
       }
       if (['COMPLETED', 'CANCELLED'].includes(existing.status)) {
         throw new BadRequestError(`Appointment is already ${existing.status}`);

@@ -680,6 +680,8 @@ labRouter.get(
           'REPORT_NOT_PUBLISHED'
         );
       }
+    } else if (['LAB_TECH', 'PATHOLOGIST', 'RECEPTIONIST'].includes(req.user!.role)) {
+      assertBranchScope(req.user!, order.branchId);
     }
 
     res.json({ data: order });

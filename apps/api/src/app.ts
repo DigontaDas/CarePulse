@@ -29,11 +29,23 @@ export function createApp() {
   const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
 
   app.use(requestIdMiddleware);
-  app.use(
+  app.use((req, res, next) => {
+    // Keep strict CSP across API routes; relax only on interactive Swagger UI docs
+    if (req.path.startsWith('/api/docs')) {
+      helmet({ contentSecurityPolicy: false })(req, res, next);
+      return;
+    }
     helmet({
-      contentSecurityPolicy: false,
-    })
-  );
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      hsts: env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    })(req, res, next);
+  });
   app.use(
     cors({
       origin: (origin, callback) => {

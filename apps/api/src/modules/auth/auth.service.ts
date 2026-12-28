@@ -8,7 +8,9 @@ import { ConflictError, UnauthorizedError } from '../../utils/errors.js';
 import { generateUhid, normalizePhone, sha256Hex } from '../../utils/codes.js';
 import { writeAuditLog } from '../audit/audit.service.js';
 
-const BCRYPT_ROUNDS = 10;
+const BCRYPT_ROUNDS = env.NODE_ENV === 'production' ? 12 : 10;
+// Pre-computed dummy bcrypt hash to equalize timing when email does not exist (anti-enumeration)
+const DUMMY_BCRYPT_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
 async function buildAuthUser(userId: string): Promise<AuthUser> {
   const user = await prisma.user.findUnique({
@@ -56,6 +58,7 @@ export async function loginWithEmailPassword(email: string, password: string) {
     where: { email: email.trim().toLowerCase() },
   });
   if (!user || !user.isActive) {
+    await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
     throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
   }
 

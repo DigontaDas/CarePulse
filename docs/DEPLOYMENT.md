@@ -1,9 +1,25 @@
 # CarePulse — Cloud Deployment Guide
 
 CarePulse ships with ready-to-use deployment configurations for a **zero-cost cloud stack**:
-- **PostgreSQL Database:** Neon (`neon.tech`) or Render PostgreSQL (via `render.yaml`)
+- **PostgreSQL Database:** **Supabase** (recommended — Session Pooler URI on port `5432`, IPv4-compatible with Prisma migrations & transactions), Neon, or Render PostgreSQL
 - **Backend API + Socket.IO:** Render (`render.yaml` + `apps/api/Dockerfile`) or Railway
 - **Frontend Web App:** Vercel (`apps/web/vercel.json`)
+
+---
+
+## Step 0: Supabase PostgreSQL Setup (Recommended)
+
+1. In your **Supabase Dashboard**, open your project and click **Connect** (top bar) → **ORMs** → **Prisma** (or **Connection String → Session pooler**).
+2. Copy the **Session pooler** PostgreSQL URI (port `5432`, IPv4-compatible—supports both Prisma runtime queries AND `prisma migrate deploy` without extra config):
+   ```text
+   postgresql://postgres.<project-ref>:<DB_PASSWORD>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   ```
+3. Paste that URI into `DATABASE_URL` inside `apps/api/.env` (for local testing) and inside Render's `DATABASE_URL` environment variable (for production).
+4. Run migrations and seed fictional multi-branch data:
+   ```bash
+   npm run db:deploy
+   npm run db:seed
+   ```
 
 ---
 
