@@ -1,0 +1,27 @@
+{
+  "name": "carepulse-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CarePulse — Multi-Branch Healthcare & Diagnostic Center Operations Platform",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace @carepulse/api run dev",
+    "dev:web": "npm --workspace @carepulse/web run dev",
+    "build": "npm --workspace @carepulse/api run build && npm --workspace @carepulse/web run build",
+    "build:api": "npm --workspace @carepulse/api run build",
+    "build:web": "npm --workspace @carepulse/web run build",
+    "typecheck": "npm --workspace @carepulse/api run typecheck && npm --workspace @carepulse/web run typecheck",
+    "test": "npm --workspace @carepulse/api run test",
+    "db:generate": "npm --workspace @carepulse/api run db:generate",
+    "db:migrate": "npm --workspace @carepulse/api run db:migrate",
+    "db:deploy": "npm --workspace @carepulse/api run db:deploy",
+    "db:seed": "npm --workspace @carepulse/api run db:seed",
+    "db:reset": "npm --workspace @carepulse/api run db:reset"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
