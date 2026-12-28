@@ -3,56 +3,50 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, Check, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
+import { FieldError } from '@/components/CraftPrimitives';
 
 const DEMO_ACCOUNTS = [
   {
     role: 'PATIENT',
-    label: 'Patient Portal',
     name: 'Amina Rahman',
     email: 'patient@carepulse.health',
     scope: 'Unified MPI · Live Queue #3 · Signed Reports',
   },
   {
     role: 'RECEPTIONIST',
-    label: 'Branch Receptionist',
     name: 'Maya Lin (DTN)',
     email: 'reception.downtown@carepulse.health',
     scope: 'Booking · Check-In · Recovery Queue · Payments',
   },
   {
     role: 'DOCTOR',
-    label: 'Cardiologist',
     name: 'Dr. Aris Thorne',
     email: 'doctor@carepulse.health',
     scope: 'Consult Queue · Lab Orders · Emergency Override',
   },
   {
     role: 'LAB_TECH',
-    label: 'Laboratory Technician',
     name: 'Nadia Okafor (DTN)',
     email: 'labtech@carepulse.health',
-    scope: 'Sample Barcode · Analyzer Entry (Cannot Sign Off)',
+    scope: 'Sample Barcode · Bench Results (Cannot Sign Off)',
   },
   {
     role: 'PATHOLOGIST',
-    label: 'Authorized Pathologist',
     name: 'Dr. Henrik Lindholm',
     email: 'pathologist@carepulse.health',
     scope: 'Four-Eyes Review · SHA-256 Sign-Off & Publish',
   },
   {
     role: 'FINANCE_ADMIN',
-    label: 'Finance Controller',
     name: 'Priya Subramanian',
     email: 'finance@carepulse.health',
     scope: 'Discounts · Partial Payments · Audited Refunds',
   },
   {
     role: 'SUPER_ADMIN',
-    label: 'Executive Super Admin',
     name: 'Evelyn Vance',
     email: 'admin@carepulse.health',
     scope: 'All 3 Branches · Analytics · Audit Diffs · Outbox',
@@ -64,7 +58,8 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('admin@carepulse.health');
   const [password, setPassword] = useState('CarePulse@2026');
-  const [error, setError] = useState<string | null>(null);
+  const [selectedRoleEmail, setSelectedRoleEmail] = useState('admin@carepulse.health');
+  const [error, setError] = useState<{ msg: string; fix: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleLogin(targetEmail: string, targetPassword: string) {
@@ -74,44 +69,46 @@ export default function LoginPage() {
       await login(targetEmail, targetPassword);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to connect to CarePulse API.');
+      if (err instanceof ApiError && err.status === 401) {
+        setError({
+          msg: 'Email or password did not match any active CarePulse account.',
+          fix: 'Double-check your email or use CarePulse@2026 with any of the 7 seeded demo accounts.',
+        });
+      } else {
+        setError({
+          msg: err instanceof ApiError ? err.message : 'Unable to reach the CarePulse API server.',
+          fix: 'Verify the backend server is running on port 4000 and retry.',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-canvas clinical-grid-bg px-4 py-10 lg:py-14">
+    <div className="min-h-screen bg-surface-subtle/50 px-4 py-10 lg:py-14">
       <div className="mx-auto max-w-6xl">
         <div className="mb-8 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-deep font-display text-lg font-extrabold text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#04392C] font-display text-sm font-extrabold text-white">
               CP
-            </div>
-            <span className="font-display text-lg font-bold text-ink">CarePulse</span>
+            </span>
+            <span className="font-display text-lg font-bold text-[#04392C]">CarePulse</span>
           </Link>
-          <Link href="/register" className="text-xs font-semibold text-teal-deep hover:underline">
-            New Patient? Register MPI Profile →
+          <Link href="/register" className="text-xs font-semibold text-[#04392C] hover:underline">
+            New Patient? Create Unified MPI Profile →
           </Link>
         </div>
 
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Standard Sign-In Card */}
-          <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm lg:col-span-5">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-teal-soft px-2.5 py-1 font-mono text-[11px] font-medium text-teal-deep">
-              <KeyRound className="h-3.5 w-3.5" />
-              JWT + Rotating HttpOnly Cookie
-            </div>
-            <h1 className="mt-4 font-display text-2xl font-bold text-ink">Sign in to CarePulse</h1>
-            <p className="mt-1.5 text-sm text-ink-muted">
-              Enter your credentials or select any seeded clinical role on the right to explore RBAC in action.
+          <div className="rounded-3xl border border-border bg-white p-7 shadow-xs lg:col-span-5">
+            <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Sign in to CarePulse</h1>
+            <p className="mt-2 max-w-[44ch] text-sm text-ink-muted">
+              Sign in with your clinic credentials, or click any seeded role on the right to evaluate server-side RBAC.
             </p>
 
-            {error && (
-              <div className="mt-4 rounded-lg border border-crimson/30 bg-crimson-soft px-3.5 py-2.5 text-xs font-medium text-crimson">
-                {error}
-              </div>
-            )}
+            {error && <FieldError message={error.msg} fix={error.fix} />}
 
             <form
               onSubmit={(e) => {
@@ -121,80 +118,91 @@ export default function LoginPage() {
               className="mt-6 space-y-4"
             >
               <div>
-                <label className="block text-xs font-semibold text-ink">Email address</label>
+                <label htmlFor="login-email" className="block text-xs font-semibold text-ink">
+                  Email address
+                </label>
                 <input
+                  id="login-email"
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-ink">Password</label>
+                <label htmlFor="login-password" className="block text-xs font-semibold text-ink">
+                  Password
+                </label>
                 <input
+                  id="login-password"
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-teal-deep focus:bg-surface"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
                 />
               </div>
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-deep px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-bright disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#D94826] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#b8381b] disabled:opacity-60"
               >
-                {submitting ? 'Authenticating...' : 'Sign In'}
-                <ArrowRight className="h-4 w-4" />
+                <span>{submitting ? 'Signing In...' : 'Sign In to Workspace'}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </form>
 
-            <div className="mt-6 rounded-xl border border-border bg-canvas p-3.5 text-xs text-ink-muted">
+            <div className="mt-6 rounded-2xl border border-border bg-surface-subtle/60 p-4 text-xs text-ink-muted">
               <div className="flex items-center gap-1.5 font-semibold text-ink">
-                <ShieldCheck className="h-4 w-4 text-teal-deep" />
-                Demo Password for All 7 Roles
+                <ShieldCheck className="h-4 w-4 text-[#04392C]" aria-hidden="true" />
+                <span>Seeded Demo Password</span>
               </div>
-              <code className="mt-1 block font-mono text-teal-deep">CarePulse@2026</code>
+              <code className="mt-1 block font-mono text-sm font-semibold text-[#04392C]">CarePulse@2026</code>
             </div>
           </div>
 
-          {/* 1-Click 7-Role Evaluator Switcher */}
-          <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm lg:col-span-7">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-xl font-bold text-ink">One-Click Role Evaluator</h2>
-                <p className="mt-1 text-xs text-ink-muted">
-                  Real server-side bcrypt + JWT sign-in for each role across Downtown, Northside, and Westgate.
-                </p>
-              </div>
-              <UserCheck className="h-5 w-5 text-teal-deep" />
-            </div>
+          {/* 1-Click 7-Role Evaluator */}
+          <div className="rounded-3xl border border-border bg-white p-7 shadow-xs lg:col-span-7">
+            <h2 className="font-display text-xl font-bold text-ink">One-Click 7-Role Evaluator</h2>
+            <p className="mt-1 max-w-[54ch] text-xs text-ink-muted">
+              Authenticates against PostgreSQL with real bcrypt + JWT tokens for Downtown, Northside, and Westgate.
+            </p>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              {DEMO_ACCOUNTS.map((acct) => (
-                <button
-                  key={acct.email}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => {
-                    setEmail(acct.email);
-                    setPassword('CarePulse@2026');
-                    handleLogin(acct.email, 'CarePulse@2026');
-                  }}
-                  className="group rounded-xl border border-border bg-canvas p-3.5 text-left transition hover:border-teal-deep hover:bg-teal-soft/30 disabled:opacity-60"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded bg-teal-rail px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
-                      {acct.role}
-                    </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-ink-muted transition group-hover:translate-x-0.5 group-hover:text-teal-deep" />
-                  </div>
-                  <div className="mt-2 font-display text-sm font-bold text-ink">{acct.name}</div>
-                  <div className="font-mono text-[11px] text-teal-deep">{acct.email}</div>
-                  <div className="mt-1.5 text-[11px] leading-snug text-ink-muted">{acct.scope}</div>
-                </button>
-              ))}
+              {DEMO_ACCOUNTS.map((acct) => {
+                const selected = selectedRoleEmail === acct.email;
+                return (
+                  <button
+                    key={acct.email}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={submitting}
+                    onClick={() => {
+                      setSelectedRoleEmail(acct.email);
+                      setEmail(acct.email);
+                      setPassword('CarePulse@2026');
+                      handleLogin(acct.email, 'CarePulse@2026');
+                    }}
+                    className={`group rounded-2xl border p-4 text-left transition disabled:opacity-60 ${
+                      selected
+                        ? 'border-[#04392C] bg-teal-soft/50 ring-2 ring-[#04392C]/15'
+                        : 'border-border bg-surface-subtle/40 hover:border-[#04392C] hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[#04392C] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {selected && <Check className="h-3 w-3" aria-hidden="true" />}
+                        {acct.role}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 text-ink-muted transition group-hover:translate-x-0.5 group-hover:text-[#04392C]" />
+                    </div>
+                    <div className="mt-2 font-display text-sm font-bold text-ink">{acct.name}</div>
+                    <div className="font-mono text-[11px] text-[#04392C]">{acct.email}</div>
+                    <div className="mt-1.5 text-[11px] leading-snug text-ink-muted">{acct.scope}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -1,11 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertOctagon, CheckCircle2, Stethoscope } from 'lucide-react';
+import { AlertOctagon, Stethoscope } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import type { Doctor } from '@/lib/types';
 import { formatCents, formatUtcDateTime } from '@/components/StatusBadge';
+import {
+  AnimatedCheckmark,
+  DisabledActionHint,
+  FieldError,
+  HoldToConfirmButton,
+} from '@/components/CraftPrimitives';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -41,9 +47,12 @@ export default function DoctorsPage() {
     loadDoctors().catch(() => {});
   }, [loadDoctors]);
 
-  async function triggerOverride(e: React.FormEvent) {
-    e.preventDefault();
-    if (!overrideDoctorId) return;
+  const invalidWindow = endHour <= startHour;
+  const invalidReason = reason.trim().length < 3;
+  const overrideDisabled = !overrideDoctorId || invalidWindow || invalidReason;
+
+  async function triggerOverride() {
+    if (overrideDisabled) return;
     setError(null);
     setCascadeResult(null);
     setBusy(true);
@@ -71,7 +80,7 @@ export default function DoctorsPage() {
       });
       await loadDoctors();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create schedule override');
+      setError(err instanceof ApiError ? err.message : 'Unable to save schedule override.');
     } finally {
       setBusy(false);
     }
@@ -82,39 +91,35 @@ export default function DoctorsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">
-          Multi-Branch Schedules & Atomic Emergency Cascades
-        </div>
-        <h1 className="mt-1 font-display text-3xl font-bold text-ink">Doctors & Schedule Overrides</h1>
-        <p className="mt-1 text-sm text-ink-muted">
-          When a doctor declares an emergency leave, affected bookings are flagged atomically and outbox notifications
-          dispatch automatically without manual reception phone calls.
+        <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Doctors &amp; Schedule Overrides</h1>
+        <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
+          View multi-branch clinic schedules or declare an emergency leave that flags impacted bookings and notifies
+          patients automatically.
         </p>
       </div>
 
       {canTriggerOverride && (
-        <section className="rounded-2xl border border-crimson/25 bg-surface p-6 shadow-sm">
+        <section className="rounded-2xl border border-crimson/25 bg-white p-6 shadow-xs">
           <div className="flex items-center gap-2 font-display text-lg font-bold text-crimson">
-            <AlertOctagon className="h-5 w-5" />
-            Declare Emergency Leave / Schedule Override
+            <AlertOctagon className="h-5 w-5" aria-hidden="true" />
+            <span>Declare Emergency Leave Override</span>
           </div>
-          <p className="mt-1 text-xs text-ink-muted">
-            Executes a single PostgreSQL transaction: locks the doctor profile, blocks new bookings in the window,
-            transitions confirmed bookings to <code className="font-mono">RESCHEDULE_REQUIRED</code>, enqueues SMS/in-app
-            outbox alerts, and broadcasts Socket.IO recovery alerts.
+          <p className="mt-1 max-w-[62ch] text-xs text-ink-muted">
+            Blocks new bookings during the selected time window, moves overlapping visits to{' '}
+            <code className="font-mono">RESCHEDULE_REQUIRED</code>, and queues SMS/in-app alerts in one transaction.
           </p>
 
           {error && (
-            <div className="mt-3 rounded-lg border border-crimson/30 bg-crimson-soft px-3.5 py-2 text-xs font-semibold text-crimson">
-              {error}
-            </div>
+            <FieldError message={error} fix="Check the time window and permissions, then hold to confirm again." />
           )}
 
           {cascadeResult && (
             <div className="mt-4 rounded-xl border border-emerald-ok/30 bg-emerald-soft p-4 text-xs text-emerald-ok">
               <div className="flex items-center gap-2 font-bold">
-                <CheckCircle2 className="h-4 w-4" />
-                Atomic Cascade Complete — {cascadeResult.affectedCount} booking(s) flagged & outbox alerts queued.
+                <AnimatedCheckmark />
+                <span>
+                  Override saved — {cascadeResult.affectedCount} booking(s) flagged and patient alerts queued.
+                </span>
               </div>
               {cascadeResult.affectedAppointments.length > 0 && (
                 <ul className="mt-2 list-disc pl-5 font-mono">
@@ -128,14 +133,17 @@ export default function DoctorsPage() {
             </div>
           )}
 
-          <form onSubmit={triggerOverride} className="mt-4 grid gap-4 md:grid-cols-6">
+          <div className="mt-4 grid gap-4 md:grid-cols-6">
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-ink">Doctor</label>
+              <label htmlFor="ov-doc" className="block text-xs font-semibold text-ink">
+                Doctor
+              </label>
               <select
+                id="ov-doc"
                 value={overrideDoctorId}
                 onChange={(e) => setOverrideDoctorId(e.target.value)}
                 disabled={user?.role === 'DOCTOR'}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               >
                 {doctors.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -146,11 +154,14 @@ export default function DoctorsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Branch Scope</label>
+              <label htmlFor="ov-branch" className="block text-xs font-semibold text-ink">
+                Branch Scope
+              </label>
               <select
+                id="ov-branch"
                 value={overrideBranchId}
                 onChange={(e) => setOverrideBranchId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               >
                 <option value="">All Branches</option>
                 {branches.map((b) => (
@@ -162,63 +173,90 @@ export default function DoctorsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Date (UTC)</label>
+              <label htmlFor="ov-date" className="block text-xs font-semibold text-ink">
+                Date (UTC)
+              </label>
               <input
+                id="ov-date"
                 type="date"
                 value={overrideDate}
                 onChange={(e) => setOverrideDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Window Start</label>
+              <label htmlFor="ov-start" className="block text-xs font-semibold text-ink">
+                Start Time
+              </label>
               <input
+                id="ov-start"
                 type="time"
                 value={startHour}
                 onChange={(e) => setStartHour(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink">Window End</label>
+              <label htmlFor="ov-end" className="block text-xs font-semibold text-ink">
+                End Time
+              </label>
               <input
+                id="ov-end"
                 type="time"
                 value={endHour}
                 onChange={(e) => setEndHour(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               />
             </div>
 
-            <div className="md:col-span-4">
-              <label className="block text-xs font-semibold text-ink">Emergency / Override Reason</label>
+            <div className="md:col-span-6">
+              <label htmlFor="ov-reason" className="block text-xs font-semibold text-ink">
+                Emergency / Schedule Change Reason (sent to affected patients)
+              </label>
               <input
+                id="ov-reason"
                 required
                 minLength={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               />
+              {invalidWindow && (
+                <FieldError
+                  message="End time must be later than start time."
+                  fix="Adjust End Time to be after Start Time before confirming."
+                />
+              )}
+              {invalidReason && (
+                <FieldError
+                  message="A brief reason is required."
+                  fix="Enter at least 3 characters so affected patients know why their slot moved."
+                />
+              )}
             </div>
+          </div>
 
-            <div className="flex items-end md:col-span-2">
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-crimson px-4 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
-              >
-                {busy ? 'Executing Cascade...' : 'Block Window & Notify Patients'}
-              </button>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <div>
+              {overrideDisabled && (
+                <DisabledActionHint reason="Set a valid time range (End > Start) and a 3+ character reason to unlock override." />
+              )}
             </div>
-          </form>
+            <HoldToConfirmButton
+              label="Hold to Block Window & Alert Patients"
+              holdingLabel="Executing Cascade..."
+              disabled={busy || overrideDisabled}
+              onConfirm={triggerOverride}
+            />
+          </div>
         </section>
       )}
 
       {/* Doctor Directory Cards */}
       <div className="grid gap-5 lg:grid-cols-2">
         {doctors.map((d) => {
-          // Deduplicate branch sessions summary
           const branchSummary = Array.from(
             new Map(
               d.schedules.map((s) => [
@@ -237,17 +275,17 @@ export default function DoctorsPage() {
           );
 
           return (
-            <div key={d.id} className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
+            <div key={d.id} className="rounded-2xl border border-border bg-white p-6 shadow-xs">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-teal-deep">
-                    <Stethoscope className="h-5 w-5" />
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-[#04392C]">
+                    <Stethoscope className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div>
                     <h2 className="font-display text-lg font-bold text-ink">{d.user.fullName}</h2>
-                    <div className="text-xs font-semibold text-teal-deep">{d.specialty}</div>
+                    <div className="text-xs font-semibold text-[#04392C]">{d.specialty}</div>
                     <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                      {d.qualifications} · Lic: {d.licenseNumber}
+                      {d.qualifications} · {d.licenseNumber}
                     </div>
                   </div>
                 </div>
@@ -257,21 +295,19 @@ export default function DoctorsPage() {
                 </div>
               </div>
 
-              {d.bio && <p className="mt-3 text-xs leading-relaxed text-ink-muted">{d.bio}</p>}
+              {d.bio && <p className="mt-3 max-w-[56ch] text-xs leading-relaxed text-ink-muted">{d.bio}</p>}
 
               <div className="mt-4 space-y-2 border-t border-border pt-3">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  Multi-Branch Clinic Sessions
-                </div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">Clinic Sessions</div>
                 {branchSummary.map((s, idx) => (
                   <div
                     key={idx}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-canvas px-3 py-2 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-subtle/60 px-3 py-2 text-xs"
                   >
                     <span className="font-semibold text-ink">
                       {s.branchName} ({s.branchCode})
                     </span>
-                    <span className="font-mono text-teal-deep">
+                    <span className="font-mono text-[#04392C]">
                       {s.startTime}–{s.endTime} UTC ({s.days.length === 7 ? 'Daily' : s.days.join(', ')})
                     </span>
                   </div>
@@ -280,13 +316,11 @@ export default function DoctorsPage() {
 
               {d.overrides && d.overrides.length > 0 && (
                 <div className="mt-3 space-y-1.5">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-crimson">
-                    Active Schedule Overrides
-                  </div>
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-crimson">Active Overrides</div>
                   {d.overrides.map((ov) => (
                     <div
                       key={ov.id}
-                      className="rounded-lg border border-crimson/20 bg-crimson-soft px-3 py-2 text-xs text-crimson"
+                      className="rounded-xl border border-crimson/20 bg-crimson-soft px-3 py-2 text-xs text-crimson"
                     >
                       <span className="font-semibold">{ov.reason}</span> · {formatUtcDateTime(ov.startAt)} →{' '}
                       {formatUtcDateTime(ov.endAt)} ({ov.affectedCount} affected)

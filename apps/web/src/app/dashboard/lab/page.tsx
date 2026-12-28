@@ -1,31 +1,52 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  Barcode,
-  CheckCircle2,
-  FileCheck2,
-  FlaskConical,
-  Plus,
-  Printer,
-  RotateCcw,
-  ShieldCheck,
-  XCircle,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Barcode, FileCheck2, FlaskConical, Plus, Printer, ShieldCheck, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import type { LabOrder, LabTestCatalogItem, PatientRecord } from '@/lib/types';
 import { StatusBadge, formatCents, formatUtcDateTime } from '@/components/StatusBadge';
+import {
+  AnimatedCheckmark,
+  DisabledActionHint,
+  EmptyStateGuide,
+  FieldError,
+  HoldToConfirmButton,
+  SkeletonRows,
+  SlidingTabs,
+  StepProgress,
+} from '@/components/CraftPrimitives';
+
+const LAB_STAGES = ['Ordered', 'Collected', 'Processing', 'Review', 'Published'];
+
+function stageIndexForStatus(status: string): number {
+  switch (status) {
+    case 'ORDERED':
+      return 0;
+    case 'SAMPLE_COLLECTED':
+      return 1;
+    case 'PROCESSING':
+    case 'REVISION_REQUIRED':
+      return 2;
+    case 'PENDING_REVIEW':
+      return 3;
+    case 'APPROVED':
+      return 5;
+    default:
+      return 0;
+  }
+}
 
 export default function LabPipelinePage() {
   const { user, branches } = useAuth();
   const [orders, setOrders] = useState<LabOrder[]>([]);
+  const [loading, setLoading] = useState(true);
   const [catalog, setCatalog] = useState<LabTestCatalogItem[]>([]);
   const [patients, setPatients] = useState<PatientRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // New Order modal
+  const scrollPosRef = useRef(0);
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [newOrder, setNewOrder] = useState({
     patientId: '',
@@ -35,24 +56,35 @@ export default function LabPipelinePage() {
     clinicalIndication: '',
   });
 
-  // Lab Tech Result Entry modal
   const [resultTarget, setResultTarget] = useState<LabOrder | null>(null);
   const [resultValues, setResultValues] = useState<Record<string, string>>({});
   const [techNotes, setTechNotes] = useState('');
 
-  // Pathologist Review modal
   const [reviewTarget, setReviewTarget] = useState<LabOrder | null>(null);
   const [reviewNotes, setReviewNotes] = useState('');
+  const [reviewNoteError, setReviewNoteError] = useState<string | null>(null);
 
-  // Signed Printable Report modal
   const [reportView, setReportView] = useState<LabOrder | null>(null);
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const preserveAndOpen = (fn: () => void) => {
+    scrollPosRef.current = window.scrollY;
+    fn();
+  };
+  const closeAndRestore = (fn: () => void) => {
+    fn();
+    requestAnimationFrame(() => window.scrollTo({ top: scrollPosRef.current, behavior: 'instant' as ScrollBehavior }));
+  };
+
   const loadOrders = useCallback(async () => {
-    const res = await apiRequest<{ data: LabOrder[] }>('/lab/orders');
-    setOrders(res.data);
+    try {
+      const res = await apiRequest<{ data: LabOrder[] }>('/lab/orders');
+      setOrders(res.data);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -99,12 +131,12 @@ export default function LabPipelinePage() {
       });
       setFeedback({
         type: 'ok',
-        text: `Diagnostic order ${res.data.orderNumber} placed & invoice ${res.meta.invoiceNumber} created.`,
+        text: `Diagnostic order ${res.data.orderNumber} placed and invoice ${res.meta.invoiceNumber} created.`,
       });
-      setShowOrderModal(false);
+      closeAndRestore(() => setShowOrderModal(false));
       await loadOrders();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Failed to create lab order' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Failed to place lab order.' });
     } finally {
       setBusy(false);
     }
@@ -115,13 +147,10 @@ export default function LabPipelinePage() {
     setFeedback(null);
     try {
       const res = await apiRequest<{ data: LabOrder }>(`/lab/orders/${id}/collect`, { method: 'PATCH' });
-      setFeedback({
-        type: 'ok',
-        text: `Sample collected & barcode ${res.data.sampleBarcode} minted into chain-of-custody.`,
-      });
+      setFeedback({ type: 'ok', text: `Sample collected and labeled ${res.data.sampleBarcode}.` });
       await loadOrders();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Collect failed' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Sample collection failed.' });
     } finally {
       setBusy(false);
     }
@@ -132,24 +161,26 @@ export default function LabPipelinePage() {
     setFeedback(null);
     try {
       await apiRequest(`/lab/orders/${id}/process`, { method: 'PATCH' });
-      setFeedback({ type: 'ok', text: 'Sample moved to bench/analyzer PROCESSING.' });
+      setFeedback({ type: 'ok', text: 'Sample moved to bench processing.' });
       await loadOrders();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Process failed' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Unable to start processing.' });
     } finally {
       setBusy(false);
     }
   }
 
   function openResultModal(order: LabOrder) {
-    const initial: Record<string, string> = {};
-    for (const param of order.test.referenceSchema ?? []) {
-      const existing = order.resultData?.find((r) => r.key === param.key);
-      initial[param.key] = existing ? String(existing.value) : String(((param.min + param.max) / 2).toFixed(1));
-    }
-    setResultValues(initial);
-    setTechNotes(order.techNotes ?? 'Analyzer QC verified within calibration tolerance.');
-    setResultTarget(order);
+    preserveAndOpen(() => {
+      const initial: Record<string, string> = {};
+      for (const param of order.test.referenceSchema ?? []) {
+        const existing = order.resultData?.find((r) => r.key === param.key);
+        initial[param.key] = existing ? String(existing.value) : String(((param.min + param.max) / 2).toFixed(1));
+      }
+      setResultValues(initial);
+      setTechNotes(order.techNotes ?? 'Analyzer QC verified within calibration tolerance.');
+      setResultTarget(order);
+    });
   }
 
   async function submitResults(e: React.FormEvent) {
@@ -172,12 +203,12 @@ export default function LabPipelinePage() {
       });
       setFeedback({
         type: 'ok',
-        text: `Results submitted for ${resultTarget.orderNumber}. Routed to Pathologist review queue (Four-Eyes enforcement).`,
+        text: `Results submitted for ${resultTarget.orderNumber} and routed to Pathologist review.`,
       });
-      setResultTarget(null);
+      closeAndRestore(() => setResultTarget(null));
       await loadOrders();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Failed to submit results' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Unable to submit results.' });
     } finally {
       setBusy(false);
     }
@@ -185,6 +216,11 @@ export default function LabPipelinePage() {
 
   async function submitReview(decision: 'APPROVE' | 'REQUEST_REVISION') {
     if (!reviewTarget) return;
+    if (decision === 'REQUEST_REVISION' && reviewNotes.trim().length < 3) {
+      setReviewNoteError('Revision notes are required.');
+      return;
+    }
+    setReviewNoteError(null);
     setBusy(true);
     setFeedback(null);
     try {
@@ -193,21 +229,23 @@ export default function LabPipelinePage() {
         body: {
           expectedVersion: reviewTarget.version,
           decision,
-          reviewNotes: reviewNotes || (decision === 'APPROVE' ? 'Clinically verified and approved.' : ''),
+          reviewNotes: reviewNotes.trim() || (decision === 'APPROVE' ? 'Clinically verified and approved.' : ''),
         },
       });
       setFeedback({
         type: 'ok',
         text:
           decision === 'APPROVE'
-            ? `Report ${res.data.orderNumber} digitally signed (SHA-256) & published! Patient alert queued in Outbox.`
-            : `Order ${res.data.orderNumber} returned to Lab Tech for revision.`,
+            ? `Report ${res.data.orderNumber} digitally signed (SHA-256) and published to the patient portal.`
+            : `Order ${res.data.orderNumber} returned to Lab Tech for re-verification.`,
       });
-      setReviewTarget(null);
-      setReviewNotes('');
+      closeAndRestore(() => {
+        setReviewTarget(null);
+        setReviewNotes('');
+      });
       await loadOrders();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Review failed' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Review submission failed.' });
     } finally {
       setBusy(false);
     }
@@ -216,9 +254,9 @@ export default function LabPipelinePage() {
   async function openSignedReport(orderId: string) {
     try {
       const res = await apiRequest<{ data: LabOrder }>(`/lab/orders/${orderId}/report`);
-      setReportView(res.data);
+      preserveAndOpen(() => setReportView(res.data));
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Unable to open report' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Unable to open report.' });
     }
   }
 
@@ -226,210 +264,230 @@ export default function LabPipelinePage() {
   const isLabTech = user && ['LAB_TECH', 'SUPER_ADMIN'].includes(user.role);
   const isPathologist = user && ['PATHOLOGIST', 'SUPER_ADMIN'].includes(user.role);
 
+  const tabOptions = [
+    'ALL',
+    'ORDERED',
+    'SAMPLE_COLLECTED',
+    'PROCESSING',
+    'PENDING_REVIEW',
+    'REVISION_REQUIRED',
+    'APPROVED',
+  ].map((st) => ({
+    id: st,
+    label: st.replace(/_/g, ' '),
+    count: st === 'ALL' ? orders.length : orders.filter((o) => o.status === st).length,
+  }));
+
   const filtered = statusFilter === 'ALL' ? orders : orders.filter((o) => o.status === statusFilter);
+  const canReturnRevision = reviewNotes.trim().length >= 3;
 
   return (
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">
-            Pillar 03 · Sample Chain-of-Custody & Four-Eyes Sign-Off
-          </div>
-          <h1 className="mt-1 font-display text-3xl font-bold text-ink">Diagnostic Lab & Clinical Reports</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Ordered → Sample Barcode → Processing → Tech Results → Authorized Pathologist SHA-256 Approval → Auto Patient
-            Delivery.
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Diagnostic Lab &amp; Reports</h1>
+          <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
+            Track sample barcodes through processing and Four-Eyes pathologist sign-off, then print signed results.
           </p>
         </div>
 
         {canOrder && (
           <button
-            onClick={() => setShowOrderModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-teal-deep px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-bright"
+            type="button"
+            onClick={() => preserveAndOpen(() => setShowOrderModal(true))}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
           >
-            <Plus className="h-4 w-4" />
-            Order Diagnostic Test
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Order Diagnostic Test</span>
           </button>
         )}
       </div>
 
       {feedback && (
         <div
-          className={`no-print flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+          role={feedback.type === 'err' ? 'alert' : 'status'}
+          className={`no-print flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm font-medium ${
             feedback.type === 'ok'
               ? 'border-emerald-ok/30 bg-emerald-soft text-emerald-ok'
               : 'border-crimson/30 bg-crimson-soft text-crimson'
           }`}
         >
-          {feedback.type === 'ok' ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-          {feedback.text}
+          {feedback.type === 'ok' ? <AnimatedCheckmark /> : <XCircle className="h-4 w-4 shrink-0" />}
+          <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* Stage Filter Pills */}
-      <div className="no-print flex flex-wrap gap-2">
-        {['ALL', 'ORDERED', 'SAMPLE_COLLECTED', 'PROCESSING', 'PENDING_REVIEW', 'REVISION_REQUIRED', 'APPROVED'].map(
-          (st) => {
-            const count = st === 'ALL' ? orders.length : orders.filter((o) => o.status === st).length;
-            return (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition ${
-                  statusFilter === st
-                    ? 'border-teal-deep bg-teal-deep text-white'
-                    : 'border-border bg-surface text-ink-muted hover:bg-surface-subtle'
-                }`}
-              >
-                {st.replace(/_/g, ' ')} ({count})
-              </button>
-            );
-          }
-        )}
+      {/* Sliding Pill Glide Filter Tabs (Non-color selected state with checkmark) */}
+      <div className="no-print">
+        <SlidingTabs
+          options={tabOptions}
+          value={statusFilter}
+          onChange={setStatusFilter}
+          ariaLabel="Filter lab orders by workflow stage"
+        />
       </div>
 
       {/* Lab Orders List */}
-      <div className="no-print space-y-3">
-        {filtered.map((order) => (
-          <div key={order.id} className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-teal-deep">{order.orderNumber}</span>
-                  <StatusBadge status={order.status} />
-                  <StatusBadge status={order.priority} />
-                  {order.sampleBarcode && (
-                    <span className="inline-flex items-center gap-1 rounded bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ink">
-                      <Barcode className="h-3 w-3 text-teal-deep" />
-                      {order.sampleBarcode}
+      <div className="no-print space-y-4">
+        {loading ? (
+          <SkeletonRows rows={4} />
+        ) : filtered.length === 0 ? (
+          <EmptyStateGuide
+            icon={FlaskConical}
+            title={`No ${statusFilter === 'ALL' ? '' : statusFilter.replace(/_/g, ' ').toLowerCase() + ' '}lab orders`}
+            reason="There are currently no diagnostic samples in this stage for your branch scope."
+            actionLabel={statusFilter !== 'ALL' ? 'Show All Stages' : canOrder ? 'Place New Diagnostic Order' : undefined}
+            onAction={
+              statusFilter !== 'ALL'
+                ? () => setStatusFilter('ALL')
+                : canOrder
+                ? () => preserveAndOpen(() => setShowOrderModal(true))
+                : undefined
+            }
+          />
+        ) : (
+          filtered.map((order) => (
+            <div key={order.id} className="rounded-2xl border border-border bg-white p-5 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-[#04392C]">{order.orderNumber}</span>
+                    <StatusBadge status={order.status} />
+                    <StatusBadge status={order.priority} />
+                    {order.sampleBarcode && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ink">
+                        <Barcode className="h-3 w-3 text-[#04392C]" aria-hidden="true" />
+                        {order.sampleBarcode}
+                      </span>
+                    )}
+                  </div>
+
+                  <h2 className="mt-2 font-display text-lg font-bold text-ink">
+                    {order.test.name}{' '}
+                    <span className="font-mono text-xs font-normal text-ink-muted">({order.test.sampleType})</span>
+                  </h2>
+
+                  <div className="mt-1 flex flex-wrap gap-3 text-xs text-ink-muted">
+                    <span>
+                      Patient: <strong className="text-ink">{order.patient.fullName}</strong> ({order.patient.uhid})
                     </span>
+                    <span>· {order.branch.name}</span>
+                    <span className="font-mono">· v{order.version}</span>
+                  </div>
+                </div>
+
+                {/* Consistent Right-Side Primary Workflow Action */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {isLabTech && order.status === 'ORDERED' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => collectSample(order.id)}
+                      className="rounded-xl bg-[#04392C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+                    >
+                      Collect Sample &amp; Print Barcode
+                    </button>
+                  )}
+                  {isLabTech && (order.status === 'SAMPLE_COLLECTED' || order.status === 'REVISION_REQUIRED') && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => startProcessing(order.id)}
+                      className="rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle"
+                    >
+                      Start Processing
+                    </button>
+                  )}
+                  {isLabTech && ['SAMPLE_COLLECTED', 'PROCESSING', 'REVISION_REQUIRED'].includes(order.status) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openResultModal(order)}
+                      className="rounded-xl bg-[#D94826] px-4 py-2 text-xs font-semibold text-white hover:bg-[#b8381b]"
+                    >
+                      Enter Results &amp; Submit
+                    </button>
+                  )}
+                  {isPathologist && order.status === 'PENDING_REVIEW' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        preserveAndOpen(() => {
+                          setReviewNotes('');
+                          setReviewNoteError(null);
+                          setReviewTarget(order);
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-ok px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
+                    >
+                      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                      <span>Review &amp; Sign Off</span>
+                    </button>
+                  )}
+                  {order.status === 'APPROVED' && (
+                    <button
+                      type="button"
+                      onClick={() => openSignedReport(order.id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#04392C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+                    >
+                      <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                      <span>View / Print Signed Report</span>
+                    </button>
                   )}
                 </div>
+              </div>
 
-                <h2 className="mt-2 font-display text-lg font-bold text-ink">
-                  {order.test.name}{' '}
-                  <span className="font-mono text-xs font-normal text-ink-muted">({order.test.sampleType})</span>
-                </h2>
+              {/* Multi-Step Sample Chain-of-Custody Progress */}
+              <div className="mt-4 border-t border-border pt-3.5">
+                <StepProgress steps={LAB_STAGES} currentIndex={stageIndexForStatus(order.status)} />
+              </div>
 
-                <div className="mt-1 flex flex-wrap gap-3 text-xs text-ink-muted">
-                  <span>
-                    Patient: <strong className="text-ink">{order.patient.fullName}</strong> ({order.patient.uhid})
-                  </span>
-                  <span>· Branch: {order.branch.name}</span>
-                  <span>· Version: v{order.version}</span>
+              {order.reviewNotes && order.status === 'REVISION_REQUIRED' && (
+                <div className="mt-3 rounded-xl border border-crimson/25 bg-crimson-soft px-3.5 py-2 text-xs font-medium text-crimson">
+                  Pathologist Revision Request: {order.reviewNotes}
                 </div>
+              )}
 
-                {order.reviewNotes && order.status === 'REVISION_REQUIRED' && (
-                  <div className="mt-2 rounded-lg border border-crimson/25 bg-crimson-soft px-3 py-1.5 text-xs font-medium text-crimson">
-                    Pathologist Revision Note: {order.reviewNotes}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {isLabTech && order.status === 'ORDERED' && (
-                  <button
-                    disabled={busy}
-                    onClick={() => collectSample(order.id)}
-                    className="rounded-lg bg-teal-deep px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-bright"
-                  >
-                    Collect Sample & Print Barcode
-                  </button>
-                )}
-                {isLabTech && (order.status === 'SAMPLE_COLLECTED' || order.status === 'REVISION_REQUIRED') && (
-                  <button
-                    disabled={busy}
-                    onClick={() => startProcessing(order.id)}
-                    className="rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
-                  >
-                    Start Processing
-                  </button>
-                )}
-                {isLabTech && ['SAMPLE_COLLECTED', 'PROCESSING', 'REVISION_REQUIRED'].includes(order.status) && (
-                  <button
-                    disabled={busy}
-                    onClick={() => openResultModal(order)}
-                    className="rounded-lg bg-amber-alert px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
-                  >
-                    Enter Results & Submit for Review
-                  </button>
-                )}
-                {isPathologist && order.status === 'PENDING_REVIEW' && (
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setReviewNotes('');
-                      setReviewTarget(order);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-ok px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    Pathologist Sign-Off
-                  </button>
-                )}
-                {order.status === 'APPROVED' && (
-                  <button
-                    onClick={() => openSignedReport(order.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-deep bg-teal-soft px-3.5 py-2 text-xs font-semibold text-teal-deep hover:bg-teal-deep hover:text-white"
-                  >
-                    <FileCheck2 className="h-4 w-4" />
-                    View / Print Signed Report
-                  </button>
-                )}
-              </div>
+              {order.resultData && order.resultData.length > 0 && (
+                <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {order.resultData.map((row) => (
+                    <div key={row.key} className="rounded-xl border border-border bg-surface-subtle/40 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-ink-muted">{row.label}</span>
+                        <StatusBadge status={row.flag} />
+                      </div>
+                      <div className="mt-1 font-mono text-base font-bold tabular-nums text-ink">
+                        {row.value} <span className="text-xs font-normal text-ink-muted">{row.unit}</span>
+                      </div>
+                      <div className="font-mono text-[10px] text-ink-muted">
+                        Ref: {row.min} – {row.max} {row.unit}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-
-            {/* Inline Structured Results Preview for Authorized Staff / Approved Orders */}
-            {order.resultData && order.resultData.length > 0 && (
-              <div className="mt-4 grid gap-2 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4">
-                {order.resultData.map((row) => (
-                  <div key={row.key} className="rounded-lg border border-border bg-canvas px-3 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-ink-muted">{row.label}</span>
-                      <StatusBadge status={row.flag} />
-                    </div>
-                    <div className="mt-1 font-mono text-base font-bold tabular-nums text-ink">
-                      {row.value} <span className="text-xs font-normal text-ink-muted">{row.unit}</span>
-                    </div>
-                    <div className="font-mono text-[10px] text-ink-muted">
-                      Ref: {row.min} – {row.max} {row.unit}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-
-        {filtered.length === 0 && (
-          <div className="rounded-2xl border border-border bg-surface p-12 text-center text-xs text-ink-muted">
-            <FlaskConical className="mx-auto h-7 w-7 text-teal-deep" />
-            <div className="mt-2 font-semibold text-ink">No lab orders match this filter.</div>
-          </div>
+          ))
         )}
       </div>
 
       {/* Place New Order Modal */}
       {showOrderModal && (
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">Order Diagnostic Lab Test</h3>
-              <button
-                onClick={() => setShowOrderModal(false)}
-                className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
-            <form onSubmit={placeOrder} className="mt-4 space-y-3">
+          <div className="w-full max-w-lg rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">Order Diagnostic Lab Test</h3>
+            <form onSubmit={placeOrder} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold">Patient (MPI)</label>
+                <label htmlFor="lab-patient" className="block text-xs font-semibold text-ink">
+                  Patient (Unified MPI)
+                </label>
                 <select
+                  id="lab-patient"
                   required
                   value={newOrder.patientId}
                   onChange={(e) => setNewOrder({ ...newOrder, patientId: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 >
                   {patients.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -439,12 +497,15 @@ export default function LabPipelinePage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold">Diagnostic Panel</label>
+                <label htmlFor="lab-panel" className="block text-xs font-semibold text-ink">
+                  Diagnostic Panel (Price Shown Upfront)
+                </label>
                 <select
+                  id="lab-panel"
                   required
                   value={newOrder.testId}
                   onChange={(e) => setNewOrder({ ...newOrder, testId: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 >
                   {catalog.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -455,11 +516,14 @@ export default function LabPipelinePage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold">Branch</label>
+                  <label htmlFor="lab-branch" className="block text-xs font-semibold text-ink">
+                    Branch
+                  </label>
                   <select
+                    id="lab-branch"
                     value={newOrder.branchId || user?.branchId || branches[0]?.id || ''}
                     onChange={(e) => setNewOrder({ ...newOrder, branchId: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                   >
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -469,11 +533,14 @@ export default function LabPipelinePage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold">Priority</label>
+                  <label htmlFor="lab-priority" className="block text-xs font-semibold text-ink">
+                    Priority
+                  </label>
                   <select
+                    id="lab-priority"
                     value={newOrder.priority}
                     onChange={(e) => setNewOrder({ ...newOrder, priority: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                   >
                     <option value="ROUTINE">ROUTINE</option>
                     <option value="URGENT">URGENT</option>
@@ -482,19 +549,29 @@ export default function LabPipelinePage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold">Clinical Indication</label>
+                <label htmlFor="lab-indication" className="block text-xs font-semibold text-ink">
+                  Clinical Indication
+                </label>
                 <input
+                  id="lab-indication"
                   value={newOrder.clinicalIndication}
                   onChange={(e) => setNewOrder({ ...newOrder, clinicalIndication: e.target.value })}
                   placeholder="e.g., Fatigue workup / Pre-op screen"
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
-              <div className="flex justify-end pt-2">
+              <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                <button
+                  type="button"
+                  onClick={() => closeAndRestore(() => setShowOrderModal(false))}
+                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-xl bg-teal-deep px-5 py-2.5 text-xs font-semibold text-white"
+                  className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white"
                 >
                   {busy ? 'Creating...' : 'Create Order & Invoice'}
                 </button>
@@ -507,39 +584,30 @@ export default function LabPipelinePage() {
       {/* Lab Tech Result Entry Modal */}
       {resultTarget && (
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-border bg-surface p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg font-bold">Enter Structured Results — {resultTarget.orderNumber}</h3>
-                <div className="text-xs text-ink-muted">
-                  {resultTarget.test.name} · Auto-computes NORMAL / LOW / HIGH / CRITICAL flags server-side
-                </div>
-              </div>
-              <button
-                onClick={() => setResultTarget(null)}
-                className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
+          <div className="w-full max-w-xl rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">Enter Structured Results — {resultTarget.orderNumber}</h3>
+            <p className="mt-1 text-xs text-ink-muted">
+              {resultTarget.test.name}. Server automatically flags values against clinical reference intervals.
+            </p>
 
             <form onSubmit={submitResults} className="mt-4 space-y-3">
               {(resultTarget.test.referenceSchema ?? []).map((param) => (
-                <div key={param.key} className="grid grid-cols-12 items-center gap-3 rounded-lg bg-canvas p-3">
-                  <div className="col-span-6">
-                    <div className="text-xs font-semibold text-ink">{param.label}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">
-                      Ref: {param.min} – {param.max} {param.unit}
-                    </div>
-                  </div>
-                  <div className="col-span-6 flex items-center gap-2">
+                <div key={param.key} className="rounded-xl bg-surface-subtle/60 p-3">
+                  <label htmlFor={`param-${param.key}`} className="block text-xs font-semibold text-ink">
+                    {param.label}{' '}
+                    <span className="font-mono font-normal text-ink-muted">
+                      (Ref: {param.min} – {param.max} {param.unit})
+                    </span>
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
                     <input
+                      id={`param-${param.key}`}
                       type="number"
                       step="any"
                       required
                       value={resultValues[param.key] ?? ''}
                       onChange={(e) => setResultValues({ ...resultValues, [param.key]: e.target.value })}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 font-mono text-sm"
+                      className="w-full rounded-xl border border-border bg-white px-3 py-2 font-mono text-sm"
                     />
                     <span className="shrink-0 font-mono text-xs text-ink-muted">{param.unit}</span>
                   </div>
@@ -547,22 +615,29 @@ export default function LabPipelinePage() {
               ))}
 
               <div>
-                <label className="block text-xs font-semibold">Laboratory Bench / QC Notes</label>
+                <label htmlFor="tech-notes" className="block text-xs font-semibold text-ink">
+                  Laboratory Bench / QC Notes
+                </label>
                 <input
+                  id="tech-notes"
                   value={techNotes}
                   onChange={(e) => setTechNotes(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
 
-              <div className="flex items-center justify-between border-t border-border pt-3">
-                <span className="text-[11px] text-ink-muted">
-                  Four-Eyes Guard: routes to Pathologist for sign-off.
-                </span>
+              <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                <button
+                  type="button"
+                  onClick={() => closeAndRestore(() => setResultTarget(null))}
+                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-xl bg-teal-deep px-5 py-2.5 text-xs font-semibold text-white"
+                  className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white"
                 >
                   {busy ? 'Submitting...' : 'Submit for Pathologist Review'}
                 </button>
@@ -572,34 +647,21 @@ export default function LabPipelinePage() {
         </div>
       )}
 
-      {/* Pathologist Four-Eyes Review Modal */}
+      {/* Pathologist Four-Eyes Review Modal (Destructive return separated on left; Approve consistent on right) */}
       {reviewTarget && (
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-border bg-surface p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="font-mono text-[11px] font-bold uppercase text-teal-deep">
-                  Authorized Pathologist Verification
-                </div>
-                <h3 className="font-display text-xl font-bold">
-                  {reviewTarget.test.name} ({reviewTarget.orderNumber})
-                </h3>
-                <div className="text-xs text-ink-muted">
-                  Patient: {reviewTarget.patient.fullName} ({reviewTarget.patient.uhid}) · Barcode:{' '}
-                  {reviewTarget.sampleBarcode}
-                </div>
-              </div>
-              <button
-                onClick={() => setReviewTarget(null)}
-                className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
+          <div className="w-full max-w-2xl rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-xl font-bold">
+              Pathologist Sign-Off — {reviewTarget.test.name} ({reviewTarget.orderNumber})
+            </h3>
+            <p className="mt-1 text-xs text-ink-muted">
+              Patient: {reviewTarget.patient.fullName} ({reviewTarget.patient.uhid}) · Barcode:{' '}
+              {reviewTarget.sampleBarcode}
+            </p>
 
             <div className="mt-4 overflow-hidden rounded-xl border border-border">
               <table className="w-full text-left text-xs">
-                <thead className="bg-canvas font-mono uppercase text-ink-muted">
+                <thead className="bg-surface-subtle font-mono uppercase text-ink-muted">
                   <tr>
                     <th className="px-4 py-2.5">Parameter</th>
                     <th className="px-4 py-2.5">Observed</th>
@@ -627,67 +689,96 @@ export default function LabPipelinePage() {
             </div>
 
             {reviewTarget.techNotes && (
-              <div className="mt-3 rounded-lg bg-canvas px-3 py-2 text-xs text-ink-muted">
+              <div className="mt-3 rounded-xl bg-surface-subtle/70 px-3.5 py-2.5 text-xs text-ink-muted">
                 <strong>Lab Tech Notes:</strong> {reviewTarget.techNotes}
               </div>
             )}
 
             <div className="mt-4">
-              <label className="block text-xs font-semibold">Pathologist Clinical Impression / Revision Reason</label>
+              <label htmlFor="review-notes" className="block text-xs font-semibold text-ink">
+                Clinical Impression / Revision Instructions
+              </label>
               <textarea
+                id="review-notes"
                 rows={3}
                 value={reviewNotes}
-                onChange={(e) => setReviewNotes(e.target.value)}
-                placeholder="Clinical comment (mandatory if requesting revision)..."
-                className="mt-1 w-full rounded-xl border border-border bg-canvas p-3 text-sm"
+                onChange={(e) => {
+                  setReviewNotes(e.target.value);
+                  if (e.target.value.trim().length >= 3) setReviewNoteError(null);
+                }}
+                placeholder="Add clinical impression for the patient report, or specify what the lab technician must re-check..."
+                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 p-3 text-sm focus:border-[#04392C] focus:bg-white"
               />
+              {reviewNoteError && (
+                <FieldError
+                  message={reviewNoteError}
+                  fix="Enter at least 3 characters explaining what the lab technician should re-verify."
+                />
+              )}
+              {!canReturnRevision && (
+                <div className="mt-1.5">
+                  <DisabledActionHint reason="Type a clinical revision note above (3+ chars) to enable Return for Revision." />
+                </div>
+              )}
             </div>
 
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button
-                disabled={busy}
-                onClick={() => submitReview('REQUEST_REVISION')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-crimson/40 bg-crimson-soft px-4 py-2.5 text-xs font-semibold text-crimson"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Return for Revision
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => submitReview('APPROVE')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-ok px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                Approve, SHA-256 Sign & Publish
-              </button>
+            {/* Spatially separated destructive action on left vs primary action on right */}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <HoldToConfirmButton
+                label="Hold to Return for Revision"
+                holdingLabel="Returning to Lab..."
+                disabled={busy || !canReturnRevision}
+                onConfirm={() => submitReview('REQUEST_REVISION')}
+              />
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => closeAndRestore(() => setReviewTarget(null))}
+                  className="rounded-xl border border-border px-4 py-2.5 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submitReview('APPROVE')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-ok px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90"
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>Approve, Sign &amp; Publish</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Printable Official Clinical Diagnostic Report */}
+      {/* Printable Official Signed Report */}
       {reportView && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4">
           <div className="w-full max-w-3xl rounded-2xl border border-border bg-white p-8 shadow-2xl">
             <div className="no-print mb-4 flex justify-end gap-2">
               <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-deep px-3.5 py-2 text-xs font-semibold text-white"
-              >
-                <Printer className="h-4 w-4" />
-                Print / Save PDF
-              </button>
-              <button
-                onClick={() => setReportView(null)}
-                className="rounded-lg border border-border px-3.5 py-2 text-xs font-semibold"
+                type="button"
+                onClick={() => closeAndRestore(() => setReportView(null))}
+                className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
               >
                 Close
               </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#04392C] px-4 py-2 text-xs font-semibold text-white"
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>Print / Save PDF</span>
+              </button>
             </div>
 
-            <div className="flex items-start justify-between border-b-2 border-teal-deep pb-4">
+            <div className="flex items-start justify-between border-b-2 border-[#04392C] pb-4">
               <div>
-                <div className="font-display text-2xl font-extrabold text-teal-deep">CarePulse Diagnostics</div>
+                <div className="font-display text-2xl font-extrabold text-[#04392C]">CarePulse Diagnostics</div>
                 <div className="text-xs text-ink-muted">
                   {reportView.branch.name} ({reportView.branch.code}) · Certified Clinical Laboratory Report
                 </div>
@@ -701,9 +792,9 @@ export default function LabPipelinePage() {
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl bg-canvas p-4 text-xs">
+            <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl bg-surface-subtle/60 p-4 text-xs">
               <div>
-                <div className="text-ink-muted">Patient Name & Global UHID</div>
+                <div className="text-ink-muted">Patient Name &amp; UHID</div>
                 <div className="font-display text-base font-bold text-ink">
                   {reportView.patient.fullName} ({reportView.patient.uhid})
                 </div>
@@ -719,7 +810,7 @@ export default function LabPipelinePage() {
                 </div>
               </div>
               <div>
-                <div className="text-ink-muted">Verified & Published</div>
+                <div className="text-ink-muted">Verified &amp; Published</div>
                 <div className="font-mono text-ink">
                   {reportView.approvedAt ? formatUtcDateTime(reportView.approvedAt) : '—'}
                 </div>
@@ -729,7 +820,7 @@ export default function LabPipelinePage() {
             <table className="mt-5 w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-border font-mono uppercase text-ink-muted">
-                  <th className="py-2.5">Analyte / Parameter</th>
+                  <th className="py-2.5">Analyte</th>
                   <th className="py-2.5">Result</th>
                   <th className="py-2.5">Reference Interval</th>
                   <th className="py-2.5">Interpretation</th>
@@ -754,9 +845,9 @@ export default function LabPipelinePage() {
             </table>
 
             {reportView.reviewNotes && (
-              <div className="mt-5 rounded-xl border border-teal-deep/20 bg-teal-soft/40 p-4 text-xs">
-                <div className="font-semibold text-teal-deep">Pathologist Clinical Impression</div>
-                <p className="mt-1 text-ink">{reportView.reviewNotes}</p>
+              <div className="mt-5 rounded-xl border border-[#04392C]/20 bg-teal-soft/50 p-4 text-xs">
+                <div className="font-semibold text-[#04392C]">Pathologist Clinical Impression</div>
+                <p className="mt-1 max-w-[62ch] text-ink">{reportView.reviewNotes}</p>
               </div>
             )}
 
@@ -769,7 +860,7 @@ export default function LabPipelinePage() {
               </div>
               <div className="text-right font-mono text-[10px] text-ink-muted">
                 <div>Tamper-Evident SHA-256 Digest</div>
-                <div className="text-teal-deep">{reportView.reportDigest}</div>
+                <div className="text-[#04392C]">{reportView.reportDigest}</div>
               </div>
             </div>
           </div>

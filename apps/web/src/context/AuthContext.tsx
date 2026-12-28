@@ -4,13 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { apiRequest, setAccessToken } from '@/lib/api';
 import { connectSocket, disconnectSocket } from '@/lib/socket';
 import type { AuthUser, Branch, NotificationItem } from '@/lib/types';
-
-interface LiveAlert {
-  id: string;
-  title: string;
-  message: string;
-  tone: 'teal' | 'amber' | 'crimson';
-}
+import type { ToastMessage } from '@/components/CraftPrimitives';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -19,8 +13,9 @@ interface AuthContextValue {
   socketConnected: boolean;
   notifications: NotificationItem[];
   unreadCount: number;
-  liveAlert: LiveAlert | null;
-  dismissLiveAlert: () => void;
+  toasts: ToastMessage[];
+  pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
+  dismissToast: (id: string) => void;
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (payload: Record<string, unknown>) => Promise<AuthUser>;
   logout: () => Promise<void>;
@@ -37,14 +32,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [socketConnected, setSocketConnected] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [liveAlert, setLiveAlert] = useState<LiveAlert | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 4));
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 6500);
+  }, []);
 
   const loadBranches = useCallback(async () => {
     try {
       const res = await apiRequest<{ data: Branch[] }>('/branches', { skipAuthRetry: true });
       setBranches(res.data);
     } catch {
-      // Ignore during initial offline state
+      // Ignore during offline state
     }
   }, []);
 
@@ -76,49 +83,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       s.on('connect', () => setSocketConnected(true));
       s.on('disconnect', () => setSocketConnected(false));
 
-      s.on('notification:new', (payload: { id: string; title: string; message: string }) => {
+      s.on('notification:new', (payload: { title: string; message: string }) => {
         refreshNotifications();
-        setLiveAlert({
-          id: payload.id ?? String(Date.now()),
-          title: payload.title,
-          message: payload.message,
-          tone: 'teal',
-        });
+        pushToast({ title: payload.title, message: payload.message, tone: 'teal' });
       });
 
       s.on('queue:called', (payload: { tokenNumber: number; doctorName: string; roomNumber?: string }) => {
-        setLiveAlert({
-          id: `call-${Date.now()}`,
-          title: `NOW CALLING SERIAL #${payload.tokenNumber}`,
-          message: `${payload.doctorName} is ready for you at ${payload.roomNumber ?? 'Consultation Room'}.`,
+        pushToast({
+          title: `Now Calling Serial #${payload.tokenNumber}`,
+          message: `${payload.doctorName} is ready at ${payload.roomNumber ?? 'Consultation Room'}.`,
           tone: 'amber',
         });
       });
 
       s.on('schedule:override', (payload: { doctorName: string; reason: string; affectedCount: number }) => {
         refreshNotifications();
-        setLiveAlert({
-          id: `ov-${Date.now()}`,
+        pushToast({
           title: `Schedule Override — ${payload.doctorName}`,
-          message: `${payload.affectedCount} appointment(s) flagged for rebooking (${payload.reason}).`,
+          message: `${payload.affectedCount} booking(s) need rescheduling (${payload.reason}).`,
           tone: 'crimson',
         });
       });
 
       s.on('lab:report-ready', (payload: { orderNumber: string; testName: string }) => {
         refreshNotifications();
-        setLiveAlert({
-          id: `lab-${Date.now()}`,
-          title: `Diagnostic Report Published`,
-          message: `${payload.testName} (${payload.orderNumber}) has been approved and is ready to view.`,
+        pushToast({
+          title: 'Signed Lab Report Ready',
+          message: `${payload.testName} (${payload.orderNumber}) is approved and ready to view.`,
           tone: 'teal',
         });
       });
     },
-    [refreshNotifications]
+    [refreshNotifications, pushToast]
   );
 
-  // Silent session restore on boot via httpOnly refresh cookie
   useEffect(() => {
     let active = true;
     loadBranches();
@@ -184,12 +182,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await apiRequest('/auth/logout', { method: 'POST', skipAuthRetry: true });
     } catch {
-      // Ignore network errors on logout
+      // Ignore errors on sign-out
     }
     setAccessToken(null);
     setUser(null);
     setNotifications([]);
     setUnreadCount(0);
+    setToasts([]);
     disconnectSocket();
     setSocketConnected(false);
   }, []);
@@ -208,8 +207,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         socketConnected,
         notifications,
         unreadCount,
-        liveAlert,
-        dismissLiveAlert: () => setLiveAlert(null),
+        toasts,
+        pushToast,
+        dismissToast,
         login,
         register,
         logout,

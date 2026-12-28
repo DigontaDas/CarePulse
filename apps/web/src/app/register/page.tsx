@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, UserPlus } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
 
@@ -56,15 +56,11 @@ export default function RegisterPage() {
           </Link>
         </div>
 
-        <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm">
-          <div className="inline-flex items-center gap-1.5 rounded-md bg-teal-soft px-2.5 py-1 font-mono text-[11px] font-medium text-teal-deep">
-            <UserPlus className="h-3.5 w-3.5" />
-            Unified Cross-Branch MPI Identity
-          </div>
-          <h1 className="mt-3 font-display text-2xl font-bold text-ink">Create Your Patient Profile</h1>
-          <p className="mt-1 text-xs text-ink-muted">
+        <div className="rounded-3xl border border-border bg-white p-7 shadow-xs">
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Create Your Patient Profile</h1>
+          <p className="mt-2 max-w-[52ch] text-xs leading-relaxed text-ink-muted">
             Register once to receive a global UHID valid across Downtown, Northside, and Westgate. If you previously
-            visited as a walk-in, matching your phone number automatically links your existing records.
+            visited as a walk-in, entering the same phone number links your existing records automatically.
           </p>
 
           {error && (
@@ -171,7 +167,7 @@ export default function RegisterPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-deep px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-bright disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#D94826] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#b8381b] disabled:opacity-60"
               >
                 {submitting ? 'Creating MPI Identity...' : 'Complete Registration'}
                 <ArrowRight className="h-4 w-4" />

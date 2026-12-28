@@ -49,11 +49,8 @@ export default function BranchAnalyticsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">
-            Executive Operational Telemetry
-          </div>
-          <h1 className="mt-1 font-display text-3xl font-bold text-ink">Branch Performance & Lab TAT</h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Branch Performance &amp; Lab TAT</h1>
+          <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
             Live cross-branch operational visibility—replacing manually compiled spreadsheets with direct PostgreSQL
             aggregations.
           </p>

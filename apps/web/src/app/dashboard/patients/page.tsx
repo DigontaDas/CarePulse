@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Edit3, Plus, Search, ShieldAlert } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Edit3, Plus, Search, ShieldAlert, Users } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import type { PatientRecord } from '@/lib/types';
+import { AnimatedCheckmark, EmptyStateGuide, FieldError, SkeletonRows } from '@/components/CraftPrimitives';
 
 interface PatientTimeline extends PatientRecord {
   appointments: Array<{
@@ -35,10 +36,12 @@ interface PatientTimeline extends PatientRecord {
 export default function PatientsMpiPage() {
   const { user, branches } = useAuth();
   const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [patients, setPatients] = useState<PatientRecord[]>([]);
-  const [selectedTimeline, setSelectedTimeline] = useState<PatientTimeline | null>(null);
+  const [loading, setLoading] = useState(true);
+  const scrollPosRef = useRef(0);
 
-  // Optimistic-lock edit modal state
+  const [selectedTimeline, setSelectedTimeline] = useState<PatientTimeline | null>(null);
   const [editTarget, setEditTarget] = useState<PatientRecord | null>(null);
   const [editForm, setEditForm] = useState({
     fullName: '',
@@ -52,8 +55,8 @@ export default function PatientsMpiPage() {
   });
   const [conflictSnapshot, setConflictSnapshot] = useState<PatientRecord | null>(null);
 
-  // Register MPI patient modal
   const [showCreate, setShowCreate] = useState(false);
+  const [createError, setCreateError] = useState<{ msg: string; fix: string } | null>(null);
   const [createForm, setCreateForm] = useState({
     fullName: '',
     phone: '',
@@ -69,10 +72,24 @@ export default function PatientsMpiPage() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const openModal = (fn: () => void) => {
+    scrollPosRef.current = window.scrollY;
+    fn();
+  };
+  const closeModal = (fn: () => void) => {
+    fn();
+    requestAnimationFrame(() => window.scrollTo({ top: scrollPosRef.current, behavior: 'instant' as ScrollBehavior }));
+  };
+
   const loadPatients = useCallback(async (searchTerm = '') => {
-    const qs = searchTerm.trim() ? `?q=${encodeURIComponent(searchTerm.trim())}` : '';
-    const res = await apiRequest<{ data: PatientRecord[] }>(`/patients${qs}`);
-    setPatients(res.data);
+    setLoading(true);
+    try {
+      const qs = searchTerm.trim() ? `?q=${encodeURIComponent(searchTerm.trim())}` : '';
+      const res = await apiRequest<{ data: PatientRecord[] }>(`/patients${qs}`);
+      setPatients(res.data);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -81,21 +98,23 @@ export default function PatientsMpiPage() {
 
   async function openTimeline(id: string) {
     const res = await apiRequest<{ data: PatientTimeline }>(`/patients/${id}`);
-    setSelectedTimeline(res.data);
+    openModal(() => setSelectedTimeline(res.data));
   }
 
   function openEditor(p: PatientRecord) {
-    setConflictSnapshot(null);
-    setEditTarget(p);
-    setEditForm({
-      fullName: p.fullName,
-      phone: p.phone,
-      bloodGroup: p.bloodGroup ?? '',
-      allergies: p.allergies ?? '',
-      address: p.address ?? '',
-      emergencyContact: p.emergencyContact ?? '',
-      reason: 'Updated patient allergies / contact info',
-      expectedVersion: p.version,
+    openModal(() => {
+      setConflictSnapshot(null);
+      setEditTarget(p);
+      setEditForm({
+        fullName: p.fullName,
+        phone: p.phone,
+        bloodGroup: p.bloodGroup ?? '',
+        allergies: p.allergies ?? '',
+        address: p.address ?? '',
+        emergencyContact: p.emergencyContact ?? '',
+        reason: 'Updated patient allergies / contact info',
+        expectedVersion: p.version,
+      });
     });
   }
 
@@ -121,16 +140,16 @@ export default function PatientsMpiPage() {
       });
       setFeedback({
         type: 'ok',
-        text: `Updated ${res.data.uhid} safely (version incremented to v${res.data.version}) & recorded before/after audit diff.`,
+        text: `Updated ${res.data.uhid} to v${res.data.version} and logged the before/after audit diff.`,
       });
-      setEditTarget(null);
+      closeModal(() => setEditTarget(null));
       await loadPatients(query);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'OPTIMISTIC_LOCK_CONFLICT') {
         const latest = (err.details as { currentRecord?: PatientRecord } | undefined)?.currentRecord ?? null;
         setConflictSnapshot(latest);
       } else {
-        setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Update failed' });
+        setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Update failed.' });
       }
     } finally {
       setBusy(false);
@@ -140,6 +159,7 @@ export default function PatientsMpiPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setCreateError(null);
     setFeedback(null);
     try {
       const res = await apiRequest<{ data: PatientRecord }>('/patients', {
@@ -153,10 +173,20 @@ export default function PatientsMpiPage() {
         type: 'ok',
         text: `Registered unified MPI patient ${res.data.fullName} with global UHID ${res.data.uhid}.`,
       });
-      setShowCreate(false);
+      closeModal(() => setShowCreate(false));
       await loadPatients(query);
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Registration failed' });
+      if (err instanceof ApiError && err.code === 'MPI_DUPLICATE_PATIENT') {
+        setCreateError({
+          msg: err.message,
+          fix: 'Close this dialog and search by phone number to reuse the existing cross-branch patient record.',
+        });
+      } else {
+        setCreateError({
+          msg: err instanceof ApiError ? err.message : 'Registration failed.',
+          fix: 'Verify phone number format and required fields, then try again.',
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -169,223 +199,290 @@ export default function PatientsMpiPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">
-            Cross-Branch Master Patient Index · Optimistic Locking (vN)
-          </div>
-          <h1 className="mt-1 font-display text-3xl font-bold text-ink">Unified Patient Directory</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            One global UHID shared across Downtown, Northside, and Westgate. Concurrent edits are protected by version
-            checks (409 Conflict) and logged with full diffs.
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Unified Patient Directory</h1>
+          <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
+            One global UHID shared across all branches. Concurrent edits are guarded by version checks (409 Conflict).
           </p>
         </div>
 
         {canRegister && (
           <button
-            onClick={() => setShowCreate(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-teal-deep px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-bright"
+            type="button"
+            onClick={() =>
+              openModal(() => {
+                setCreateError(null);
+                setShowCreate(true);
+              })
+            }
+            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
           >
-            <Plus className="h-4 w-4" />
-            Register MPI Patient
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Register MPI Patient</span>
           </button>
         )}
       </div>
 
       {feedback && (
         <div
-          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+          role={feedback.type === 'err' ? 'alert' : 'status'}
+          className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-medium ${
             feedback.type === 'ok'
               ? 'border-emerald-ok/30 bg-emerald-soft text-emerald-ok'
               : 'border-crimson/30 bg-crimson-soft text-crimson'
           }`}
         >
-          {feedback.type === 'ok' ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
-          {feedback.text}
+          {feedback.type === 'ok' ? <AnimatedCheckmark /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
+          <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* Search Bar */}
+      {/* Search Expand Micro-Interaction */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           loadPatients(query);
         }}
-        className="flex gap-2"
+        className="flex flex-wrap items-center gap-2.5"
       >
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-3 h-4 w-4 text-ink-muted" />
+        <div
+          className={`relative transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            searchFocused || query ? 'w-full sm:w-[32rem]' : 'w-full sm:w-96'
+          }`}
+        >
+          <label htmlFor="mpi-search" className="sr-only">
+            Search patients by UHID, name, phone, or national ID
+          </label>
+          <Search className="absolute top-3 left-3.5 h-4 w-4 text-ink-muted" aria-hidden="true" />
           <input
+            id="mpi-search"
             value={query}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search across all branches by UHID (CP-2026-...), full name, phone, or national ID..."
-            className="w-full rounded-xl border border-border bg-surface py-2.5 pl-10 pr-4 text-sm outline-none focus:border-teal-deep"
+            placeholder="Search UHID, name, phone (with or without dashes), or NID..."
+            className="w-full rounded-xl border border-border bg-white py-2.5 pr-4 pl-10 text-sm outline-none focus:border-[#04392C] focus:ring-2 focus:ring-[#04392C]/15"
           />
         </div>
         <button
           type="submit"
-          className="rounded-xl bg-teal-rail px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-deep"
+          className="rounded-xl bg-[#04392C] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#065f46]"
         >
           Search MPI
         </button>
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              loadPatients('');
+            }}
+            className="rounded-xl border border-border bg-white px-3.5 py-2.5 text-xs font-semibold text-ink-muted hover:text-ink"
+          >
+            Clear
+          </button>
+        )}
       </form>
 
-      {/* Patients Table */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-canvas font-mono text-[11px] uppercase text-ink-muted">
-              <tr>
-                <th className="px-5 py-3">Global UHID</th>
-                <th className="px-5 py-3">Patient</th>
-                <th className="px-5 py-3">Home Branch</th>
-                <th className="px-5 py-3">Allergies / Blood</th>
-                <th className="px-5 py-3">Record Version</th>
-                <th className="px-5 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {patients.map((p) => (
-                <tr key={p.id} className="hover:bg-canvas/60">
-                  <td className="px-5 py-3.5 font-mono text-xs font-bold text-teal-deep">{p.uhid}</td>
-                  <td className="px-5 py-3.5">
-                    <div className="font-semibold text-ink">{p.fullName}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">{p.phone}</div>
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-muted">
-                    {p.registeredBranch?.name ?? '—'} ({p.registeredBranch?.code})
-                  </td>
-                  <td className="px-5 py-3.5 text-xs">
-                    <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono font-semibold text-ink">
-                      {p.bloodGroup ?? 'N/A'}
-                    </span>
-                    <span className="ml-2 text-ink-muted">{p.allergies || 'No known allergies'}</span>
-                  </td>
-                  <td className="px-5 py-3.5 font-mono text-xs text-ink-muted">v{p.version}</td>
-                  <td className="px-5 py-3.5 text-right">
-                    <div className="inline-flex gap-2">
-                      <button
-                        onClick={() => openTimeline(p.id)}
-                        className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-subtle"
-                      >
-                        Cross-Branch Chart
-                      </button>
-                      {canEdit && (
-                        <button
-                          onClick={() => openEditor(p)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-teal-soft px-2.5 py-1.5 text-xs font-semibold text-teal-deep hover:bg-teal-deep hover:text-white"
-                        >
-                          <Edit3 className="h-3 w-3" />
-                          Edit (v{p.version})
-                        </button>
-                      )}
-                    </div>
-                  </td>
+      {/* Patients Table with Skeleton Handoff */}
+      <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-xs">
+        {loading ? (
+          <div className="p-6">
+            <SkeletonRows rows={4} />
+          </div>
+        ) : patients.length === 0 ? (
+          <div className="p-6">
+            <EmptyStateGuide
+              icon={Users}
+              title="No matching patients found"
+              reason="No patient matched that UHID, phone, or name across any CarePulse branch."
+              actionLabel={query ? 'Reset Search' : canRegister ? 'Register New Patient' : undefined}
+              onAction={
+                query
+                  ? () => {
+                      setQuery('');
+                      loadPatients('');
+                    }
+                  : canRegister
+                  ? () => openModal(() => setShowCreate(true))
+                  : undefined
+              }
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border bg-surface-subtle/60 font-mono text-[11px] uppercase text-ink-muted">
+                <tr>
+                  <th className="px-5 py-3">Global UHID</th>
+                  <th className="px-5 py-3">Patient</th>
+                  <th className="px-5 py-3">Home Branch</th>
+                  <th className="px-5 py-3">Blood &amp; Allergies</th>
+                  <th className="px-5 py-3">Version</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {patients.map((p) => (
+                  <tr key={p.id} className="hover:bg-surface-subtle/30">
+                    <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#04392C]">{p.uhid}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="font-semibold text-ink">{p.fullName}</div>
+                      <div className="font-mono text-[11px] text-ink-muted">{p.phone}</div>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-ink-muted">
+                      {p.registeredBranch?.name ?? '—'} ({p.registeredBranch?.code})
+                    </td>
+                    <td className="px-5 py-3.5 text-xs">
+                      <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono font-semibold text-ink">
+                        {p.bloodGroup ?? 'N/A'}
+                      </span>
+                      <span className="ml-2 text-ink-muted">{p.allergies || 'No known allergies'}</span>
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-ink-muted">v{p.version}</td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openTimeline(p.id)}
+                          className="rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-subtle"
+                        >
+                          Cross-Branch Chart
+                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEditor(p)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-teal-soft px-3 py-1.5 text-xs font-semibold text-[#04392C] hover:bg-[#04392C] hover:text-white"
+                          >
+                            <Edit3 className="h-3 w-3" aria-hidden="true" />
+                            <span>Edit (v{p.version})</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Optimistic Locking Edit Modal */}
       {editTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-border bg-surface p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg font-bold">
-                  Edit {editTarget.fullName} ({editTarget.uhid})
-                </h3>
-                <div className="font-mono text-[11px] text-teal-deep">
-                  Optimistic Lock Check · Submitting expectedVersion = {editForm.expectedVersion}
-                </div>
-              </div>
-              <button
-                onClick={() => setEditTarget(null)}
-                className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
+          <div className="w-full max-w-xl rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">
+              Edit {editTarget.fullName} ({editTarget.uhid})
+            </h3>
+            <p className="mt-0.5 font-mono text-[11px] text-[#04392C]">
+              Optimistic Lock Active · Submitting expectedVersion = v{editForm.expectedVersion}
+            </p>
 
             {conflictSnapshot && (
-              <div className="mt-4 rounded-xl border border-crimson/40 bg-crimson-soft p-4 text-xs text-crimson">
+              <div role="alert" className="mt-4 rounded-xl border border-crimson/40 bg-crimson-soft p-4 text-xs text-crimson">
                 <div className="flex items-center gap-2 font-bold">
-                  <ShieldAlert className="h-4 w-4" />
-                  409 OPTIMISTIC LOCK CONFLICT — Record modified concurrently!
+                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                  <span>409 Conflict — Another staff member saved v{conflictSnapshot.version} first</span>
                 </div>
-                <p className="mt-1">
-                  Another employee updated this patient to <strong>v{conflictSnapshot.version}</strong> while you were
-                  editing. Latest allergies: <code className="font-mono">{conflictSnapshot.allergies ?? 'None'}</code>.
+                <p className="mt-1 max-w-[54ch]">
+                  Latest saved allergies: <code className="font-mono">{conflictSnapshot.allergies ?? 'None'}</code>.
+                  Reload the latest server record before applying your change so no clinical data is lost.
                 </p>
                 <button
                   type="button"
                   onClick={() => openEditor(conflictSnapshot)}
-                  className="mt-2.5 rounded-lg bg-crimson px-3 py-1.5 font-semibold text-white"
+                  className="mt-2.5 rounded-xl bg-crimson px-3.5 py-2 font-semibold text-white"
                 >
                   Reload Latest Server State (v{conflictSnapshot.version})
                 </button>
               </div>
             )}
 
-            <form onSubmit={saveOptimisticUpdate} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <form onSubmit={saveOptimisticUpdate} className="mt-4 grid gap-3.5 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold">Full Name</label>
+                <label htmlFor="edit-name" className="block text-xs font-semibold text-ink">
+                  Full Name
+                </label>
                 <input
+                  id="edit-name"
                   required
                   value={editForm.fullName}
                   onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold">Phone</label>
+                <label htmlFor="edit-phone" className="block text-xs font-semibold text-ink">
+                  Phone
+                </label>
                 <input
+                  id="edit-phone"
                   required
                   value={editForm.phone}
                   onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold">Blood Group</label>
+                <label htmlFor="edit-blood" className="block text-xs font-semibold text-ink">
+                  Blood Group
+                </label>
                 <input
+                  id="edit-blood"
                   value={editForm.bloodGroup}
                   onChange={(e) => setEditForm({ ...editForm, bloodGroup: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold">Expected Version (demo test)</label>
+                <label htmlFor="edit-ver" className="block text-xs font-semibold text-ink">
+                  Expected Version (try lowering to test 409)
+                </label>
                 <input
+                  id="edit-ver"
                   type="number"
                   min={1}
                   value={editForm.expectedVersion}
                   onChange={(e) => setEditForm({ ...editForm, expectedVersion: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 font-mono text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold">Allergies / Clinical Alerts</label>
+                <label htmlFor="edit-allergies" className="block text-xs font-semibold text-ink">
+                  Allergies / Clinical Alerts
+                </label>
                 <input
+                  id="edit-allergies"
                   value={editForm.allergies}
                   onChange={(e) => setEditForm({ ...editForm, allergies: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold">Audit Reason</label>
+                <label htmlFor="edit-reason" className="block text-xs font-semibold text-ink">
+                  Audit Reason
+                </label>
                 <input
+                  id="edit-reason"
                   required
                   value={editForm.reason}
                   onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
+              <div className="flex justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => closeModal(() => setEditTarget(null))}
+                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-xl bg-teal-deep px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-bright"
+                  className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#b8381b]"
                 >
                   {busy ? 'Saving...' : 'Save Versioned Update'}
                 </button>
@@ -395,13 +492,13 @@ export default function PatientsMpiPage() {
         </div>
       )}
 
-      {/* Longitudinal Cross-Branch Chart Modal */}
+      {/* Cross-Branch Chart Modal */}
       {selectedTimeline && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+          <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between border-b border-border pb-4">
               <div>
-                <div className="font-mono text-xs font-bold text-teal-deep">{selectedTimeline.uhid}</div>
+                <div className="font-mono text-xs font-bold text-[#04392C]">{selectedTimeline.uhid}</div>
                 <h3 className="font-display text-2xl font-bold">{selectedTimeline.fullName}</h3>
                 <div className="mt-1 text-xs text-ink-muted">
                   Phone: {selectedTimeline.phone} · Blood: {selectedTimeline.bloodGroup ?? 'N/A'} · Allergies:{' '}
@@ -409,8 +506,9 @@ export default function PatientsMpiPage() {
                 </div>
               </div>
               <button
-                onClick={() => setSelectedTimeline(null)}
-                className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold"
+                type="button"
+                onClick={() => closeModal(() => setSelectedTimeline(null))}
+                className="rounded-xl border border-border px-3.5 py-2 text-xs font-semibold"
               >
                 Close
               </button>
@@ -423,10 +521,10 @@ export default function PatientsMpiPage() {
                 </h4>
                 <div className="mt-2 space-y-2">
                   {selectedTimeline.appointments.map((a) => (
-                    <div key={a.id} className="rounded-lg border border-border bg-canvas p-3 text-xs">
+                    <div key={a.id} className="rounded-xl border border-border bg-surface-subtle/50 p-3 text-xs">
                       <div className="flex justify-between font-semibold">
                         <span>{a.doctor.user.fullName}</span>
-                        <span className="font-mono text-teal-deep">{a.branch.code}</span>
+                        <span className="font-mono text-[#04392C]">{a.branch.code}</span>
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
                         {a.bookingCode} · {a.status}
@@ -442,10 +540,10 @@ export default function PatientsMpiPage() {
                 </h4>
                 <div className="mt-2 space-y-2">
                   {selectedTimeline.labOrders.map((l) => (
-                    <div key={l.id} className="rounded-lg border border-border bg-canvas p-3 text-xs">
+                    <div key={l.id} className="rounded-xl border border-border bg-surface-subtle/50 p-3 text-xs">
                       <div className="flex justify-between font-semibold">
                         <span>{l.test.name}</span>
-                        <span className="font-mono text-teal-deep">{l.branch.code}</span>
+                        <span className="font-mono text-[#04392C]">{l.branch.code}</span>
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
                         {l.orderNumber} · {l.status}
@@ -462,52 +560,57 @@ export default function PatientsMpiPage() {
       {/* Register MPI Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">Register Unified MPI Patient</h3>
-              <button
-                onClick={() => setShowCreate(false)}
-                className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
-            <form onSubmit={handleCreate} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="w-full max-w-lg rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">Register Unified MPI Patient</h3>
+            {createError && <FieldError message={createError.msg} fix={createError.fix} />}
+            <form onSubmit={handleCreate} className="mt-4 grid gap-3.5 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold">Full Name</label>
+                <label htmlFor="mpi-name" className="block text-xs font-semibold text-ink">
+                  Full Name
+                </label>
                 <input
+                  id="mpi-name"
                   required
                   value={createForm.fullName}
                   onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold">Phone (Deduplicated across branches)</label>
+                <label htmlFor="mpi-phone" className="block text-xs font-semibold text-ink">
+                  Phone (Deduplicated Cross-Branch)
+                </label>
                 <input
+                  id="mpi-phone"
                   required
                   value={createForm.phone}
                   onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
                   placeholder="+15553008899"
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold">Date of Birth</label>
+                <label htmlFor="mpi-dob" className="block text-xs font-semibold text-ink">
+                  Date of Birth
+                </label>
                 <input
+                  id="mpi-dob"
                   type="date"
                   required
                   value={createForm.dateOfBirth}
                   onChange={(e) => setCreateForm({ ...createForm, dateOfBirth: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold">Gender</label>
+                <label htmlFor="mpi-gender" className="block text-xs font-semibold text-ink">
+                  Gender
+                </label>
                 <select
+                  id="mpi-gender"
                   value={createForm.gender}
                   onChange={(e) => setCreateForm({ ...createForm, gender: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 >
                   <option value="FEMALE">Female</option>
                   <option value="MALE">Male</option>
@@ -515,27 +618,40 @@ export default function PatientsMpiPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold">Blood Group</label>
+                <label htmlFor="mpi-blood" className="block text-xs font-semibold text-ink">
+                  Blood Group
+                </label>
                 <input
+                  id="mpi-blood"
                   value={createForm.bloodGroup}
                   onChange={(e) => setCreateForm({ ...createForm, bloodGroup: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold">Allergies</label>
+                <label htmlFor="mpi-allergies" className="block text-xs font-semibold text-ink">
+                  Allergies
+                </label>
                 <input
+                  id="mpi-allergies"
                   value={createForm.allergies}
                   onChange={(e) => setCreateForm({ ...createForm, allergies: e.target.value })}
                   placeholder="Optional known allergies"
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
                 />
               </div>
-              <div className="flex justify-end sm:col-span-2">
+              <div className="flex justify-end gap-2 border-t border-border pt-4 sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => closeModal(() => setShowCreate(false))}
+                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-xl bg-teal-deep px-5 py-2.5 text-xs font-semibold text-white"
+                  className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white"
                 >
                   {busy ? 'Registering...' : 'Create Global MPI Record'}
                 </button>

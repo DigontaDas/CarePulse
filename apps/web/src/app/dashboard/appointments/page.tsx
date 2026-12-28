@@ -1,20 +1,29 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CalendarCheck2, CheckCircle2, Clock, RefreshCw, Ticket, XCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, CalendarCheck2, Clock, RefreshCw, Ticket, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest, createIdempotencyKey } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import type { Appointment, Doctor, PatientRecord, SlotItem } from '@/lib/types';
 import { StatusBadge, formatCents, formatUtcDateTime } from '@/components/StatusBadge';
+import {
+  AnimatedCheckmark,
+  DisabledActionHint,
+  EmptyStateGuide,
+  HoldToConfirmButton,
+  SkeletonRows,
+  StepProgress,
+} from '@/components/CraftPrimitives';
 
 export default function AppointmentsPage() {
   const { user, branches } = useAuth();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [patients, setPatients] = useState<PatientRecord[]>([]);
 
-  // Booking controls
+  // Booking controls (smart defaults auto-populated)
   const [branchId, setBranchId] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [patientId, setPatientId] = useState('');
@@ -24,7 +33,8 @@ export default function AppointmentsPage() {
   const [reason, setReason] = useState('');
   const [loadingSlots, setLoadingSlots] = useState(false);
 
-  // Reschedule modal state
+  // Reschedule modal + scroll preservation
+  const scrollPosRef = useRef(0);
   const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState(() => {
     const d = new Date();
@@ -33,12 +43,26 @@ export default function AppointmentsPage() {
   });
   const [rescheduleSlots, setRescheduleSlots] = useState<SlotItem[]>([]);
 
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string; fix?: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const openReschedule = (appt: Appointment) => {
+    scrollPosRef.current = window.scrollY;
+    setRescheduleTarget(appt);
+  };
+
+  const closeReschedule = () => {
+    setRescheduleTarget(null);
+    requestAnimationFrame(() => window.scrollTo({ top: scrollPosRef.current, behavior: 'instant' as ScrollBehavior }));
+  };
+
   const loadAppointments = useCallback(async () => {
-    const res = await apiRequest<{ data: Appointment[] }>('/appointments?limit=80');
-    setAppointments(res.data);
+    try {
+      const res = await apiRequest<{ data: Appointment[] }>('/appointments?limit=80');
+      setAppointments(res.data);
+    } finally {
+      setLoadingList(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -69,14 +93,17 @@ export default function AppointmentsPage() {
   const loadSlots = useCallback(async () => {
     if (!doctorId || !branchId || !date) return;
     setLoadingSlots(true);
-    setSelectedSlot(null);
     try {
       const res = await apiRequest<{ data: { slots: SlotItem[] } }>(
         `/doctors/${doctorId}/slots?branchId=${encodeURIComponent(branchId)}&date=${encodeURIComponent(date)}`
       );
       setSlots(res.data.slots);
+      // Smart default: preselect the first available open slot automatically
+      const firstOpen = res.data.slots.find((s) => s.status === 'AVAILABLE') ?? null;
+      setSelectedSlot(firstOpen);
     } catch {
       setSlots([]);
+      setSelectedSlot(null);
     } finally {
       setLoadingSlots(false);
     }
@@ -100,7 +127,6 @@ export default function AppointmentsPage() {
     };
   }, [loadAppointments, loadSlots]);
 
-  // Load slots for reschedule modal
   useEffect(() => {
     if (!rescheduleTarget) return;
     apiRequest<{ data: { slots: SlotItem[] } }>(
@@ -129,16 +155,24 @@ export default function AppointmentsPage() {
       });
       setFeedback({
         type: 'ok',
-        text: `Confirmed ${res.data.bookingCode} & auto-generated invoice ${res.meta.invoiceNumber}. Slot locked atomically.`,
+        text: `Confirmed ${res.data.bookingCode} and created invoice ${res.meta.invoiceNumber}.`,
       });
       setReason('');
-      setSelectedSlot(null);
       await Promise.all([loadAppointments(), loadSlots()]);
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof ApiError ? `[${err.code}] ${err.message}` : 'Booking failed',
-      });
+      if (err instanceof ApiError && err.code === 'SLOT_ALREADY_BOOKED') {
+        setFeedback({
+          type: 'err',
+          text: 'That time slot was just reserved by another patient.',
+          fix: 'Pick any remaining green open slot below and click Confirm Booking again.',
+        });
+      } else {
+        setFeedback({
+          type: 'err',
+          text: err instanceof ApiError ? err.message : 'Unable to save booking.',
+          fix: 'Check the selected branch, doctor, and open time slot, then retry.',
+        });
+      }
       loadSlots();
     } finally {
       setBusy(false);
@@ -155,11 +189,15 @@ export default function AppointmentsPage() {
       );
       setFeedback({
         type: 'ok',
-        text: `Checked in! Issued concurrency-safe Serial #${res.data.tokenNumber} (${res.data.roomNumber}) and broadcasted to Live Queue.`,
+        text: `Checked in — Serial #${res.data.tokenNumber} assigned (${res.data.roomNumber}) and live waiting room updated.`,
       });
       await loadAppointments();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Check-in failed' });
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Check-in failed.',
+        fix: 'Verify the appointment status is CONFIRMED and try again.',
+      });
     } finally {
       setBusy(false);
     }
@@ -175,11 +213,15 @@ export default function AppointmentsPage() {
       });
       setFeedback({
         type: 'ok',
-        text: `Appointment ${appt.bookingCode} cancelled and time slot released immediately.`,
+        text: `Cancelled ${appt.bookingCode}. The time slot is now open for other patients.`,
       });
       await Promise.all([loadAppointments(), loadSlots()]);
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Cancel failed' });
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Cancellation failed.',
+        fix: 'Refresh the list to verify the latest appointment status.',
+      });
     } finally {
       setBusy(false);
     }
@@ -195,17 +237,21 @@ export default function AppointmentsPage() {
         body: {
           expectedVersion: rescheduleTarget.version,
           slotStart: slot.slotStart,
-          reason: 'Recovered to next available slot',
+          reason: 'Recovered to next open slot',
         },
       });
       setFeedback({
         type: 'ok',
-        text: `Rescheduled ${rescheduleTarget.bookingCode} to ${formatUtcDateTime(slot.slotStart)} & notified patient.`,
+        text: `Moved ${rescheduleTarget.bookingCode} to ${formatUtcDateTime(slot.slotStart)} and sent a confirmation alert.`,
       });
-      setRescheduleTarget(null);
+      closeReschedule();
       await Promise.all([loadAppointments(), loadSlots()]);
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Reschedule failed' });
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Reschedule failed.',
+        fix: 'Choose another open slot and try again.',
+      });
     } finally {
       setBusy(false);
     }
@@ -215,60 +261,68 @@ export default function AppointmentsPage() {
   const selectedDoctor = doctors.find((d) => d.id === doctorId);
   const canBook = user && ['PATIENT', 'RECEPTIONIST', 'SUPER_ADMIN'].includes(user.role);
   const canCheckIn = user && ['RECEPTIONIST', 'SUPER_ADMIN'].includes(user.role);
+  const openSlotCount = slots.filter((s) => s.status === 'AVAILABLE').length;
+  const bookingStepIndex = !doctorId || !branchId ? 0 : !selectedSlot ? 1 : 2;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">
-            Pillar 01 · Row-Locked Partial Unique Slot Engine
-          </div>
-          <h1 className="mt-1 font-display text-3xl font-bold text-ink">Scheduling & Emergency Recovery</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Zero double-booking enforced at both PostgreSQL index and transaction layers with automatic invoice creation.
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Scheduling &amp; Recovery</h1>
+          <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
+            Reserve open doctor slots with database-level double-booking protection and recover override-impacted visits.
           </p>
         </div>
         <button
+          type="button"
           onClick={() => {
             loadAppointments();
             loadSlots();
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Sync Slots
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Sync Slots</span>
         </button>
       </div>
 
       {feedback && (
         <div
-          className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium ${
+          role={feedback.type === 'err' ? 'alert' : 'status'}
+          className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3.5 text-sm ${
             feedback.type === 'ok'
               ? 'border-emerald-ok/30 bg-emerald-soft text-emerald-ok'
               : 'border-crimson/30 bg-crimson-soft text-crimson'
           }`}
         >
-          {feedback.type === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <XCircle className="h-4 w-4 shrink-0" />}
-          <span>{feedback.text}</span>
+          {feedback.type === 'ok' ? (
+            <AnimatedCheckmark className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <div className="max-w-[62ch]">
+            <div className="font-semibold">{feedback.text}</div>
+            {feedback.fix && <div className="mt-0.5 text-xs opacity-90">{feedback.fix}</div>}
+          </div>
         </div>
       )}
 
       {/* Emergency Recovery Queue */}
       {recoveryList.length > 0 && (
-        <section className="rounded-2xl border border-crimson/35 bg-crimson-soft/70 p-5">
+        <section className="rounded-2xl border border-crimson/35 bg-crimson-soft/75 p-5">
           <div className="flex items-center gap-2 font-display text-base font-bold text-crimson">
-            <AlertTriangle className="h-5 w-5" />
-            Emergency Reschedule Recovery Queue ({recoveryList.length} Impacted)
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            <span>Emergency Reschedule Recovery ({recoveryList.length} Impacted)</span>
           </div>
-          <p className="mt-1 text-xs text-crimson/90">
-            These appointments were automatically flagged by a doctor schedule override. Patients have already received
-            outbox alerts; click Rebook to move them to the next open slot.
+          <p className="mt-1 max-w-[62ch] text-xs text-crimson/90">
+            These patients were notified automatically after a doctor schedule override. Click Rebook to move each visit
+            to the next available slot.
           </p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             {recoveryList.map((a) => (
               <div
                 key={a.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-crimson/20 bg-surface p-4"
+                className="flex items-center justify-between gap-3 rounded-xl border border-crimson/20 bg-white p-4"
               >
                 <div>
                   <div className="font-mono text-xs font-bold text-crimson">{a.bookingCode}</div>
@@ -279,14 +333,15 @@ export default function AppointmentsPage() {
                     {a.doctor.user.fullName} · {a.branch.code} · {formatUtcDateTime(a.slotStart)}
                   </div>
                   {a.override && (
-                    <div className="mt-1 text-[11px] font-medium text-crimson">Reason: {a.override.reason}</div>
+                    <div className="mt-1 text-[11px] font-medium text-crimson">Cause: {a.override.reason}</div>
                   )}
                 </div>
                 <button
-                  onClick={() => setRescheduleTarget(a)}
-                  className="shrink-0 rounded-lg bg-crimson px-3 py-2 text-xs font-semibold text-white hover:opacity-90"
+                  type="button"
+                  onClick={() => openReschedule(a)}
+                  className="shrink-0 rounded-xl bg-crimson px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
                 >
-                  One-Click Rebook
+                  Rebook Now
                 </button>
               </div>
             ))}
@@ -294,263 +349,318 @@ export default function AppointmentsPage() {
         </section>
       )}
 
-      {/* Conflict-Free Slot Booking Console */}
+      {/* 3-Step Conflict-Free Slot Booking Console */}
       {canBook && (
-        <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-ink">Book Conflict-Free Appointment</h2>
-            {selectedDoctor && (
-              <span className="rounded-md bg-teal-soft px-2.5 py-1 font-mono text-xs font-semibold text-teal-deep">
-                Consultation Fee: {formatCents(selectedDoctor.consultationFeeCents)} · {selectedDoctor.avgConsultMinutes}m slots
-              </span>
-            )}
+        <section className="overflow-hidden rounded-2xl border border-border bg-white shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-4">
+            <h2 className="font-display text-lg font-bold text-ink">Book an Appointment</h2>
+            <StepProgress
+              steps={['Branch & Doctor', 'Choose Open Slot', 'Confirm Booking']}
+              currentIndex={bookingStepIndex}
+            />
           </div>
 
-          <div className="mt-4 grid gap-4 md:grid-cols-4">
-            <div>
-              <label className="block text-xs font-semibold text-ink">Branch</label>
-              <select
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-                disabled={user?.role === 'RECEPTIONIST' && Boolean(user.branchId)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink">Doctor</label>
-              <select
-                value={doctorId}
-                onChange={(e) => setDoctorId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep"
-              >
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.user.fullName} — {d.specialty}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink">Date (UTC)</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep"
-              />
-            </div>
-
-            {user?.role !== 'PATIENT' ? (
+          <div className="p-6">
+            <div className="grid gap-4 md:grid-cols-4">
               <div>
-                <label className="block text-xs font-semibold text-ink">Unified MPI Patient</label>
+                <label htmlFor="book-branch" className="block text-xs font-semibold text-ink">
+                  Branch
+                </label>
                 <select
-                  value={patientId}
-                  onChange={(e) => setPatientId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep"
+                  id="book-branch"
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  disabled={user?.role === 'RECEPTIONIST' && Boolean(user.branchId)}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
                 >
-                  {patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName} ({p.uhid})
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
                     </option>
                   ))}
                 </select>
               </div>
-            ) : (
+
               <div>
-                <label className="block text-xs font-semibold text-ink">Visit Reason</label>
+                <label htmlFor="book-doctor" className="block text-xs font-semibold text-ink">
+                  Doctor &amp; Specialty
+                </label>
+                <select
+                  id="book-doctor"
+                  value={doctorId}
+                  onChange={(e) => setDoctorId(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
+                >
+                  {doctors.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.user.fullName} — {d.specialty} ({formatCents(d.consultationFeeCents)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="book-date" className="block text-xs font-semibold text-ink">
+                  Appointment Date (UTC)
+                </label>
                 <input
+                  id="book-date"
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
+                />
+              </div>
+
+              {user?.role !== 'PATIENT' ? (
+                <div>
+                  <label htmlFor="book-patient" className="block text-xs font-semibold text-ink">
+                    Patient (Unified MPI)
+                  </label>
+                  <select
+                    id="book-patient"
+                    value={patientId}
+                    onChange={(e) => setPatientId(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
+                  >
+                    {patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.fullName} ({p.uhid})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="book-reason" className="block text-xs font-semibold text-ink">
+                    Visit Reason (optional)
+                  </label>
+                  <input
+                    id="book-reason"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="e.g., Follow-up check"
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            {user?.role !== 'PATIENT' && (
+              <div className="mt-4">
+                <label htmlFor="book-staff-reason" className="block text-xs font-semibold text-ink">
+                  Visit Reason / Intake Note (optional)
+                </label>
+                <input
+                  id="book-staff-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g., Follow-up consultation"
-                  className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep"
+                  placeholder="e.g., Cardiology review or post-lab follow-up"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white"
                 />
               </div>
             )}
-          </div>
 
-          {user?.role !== 'PATIENT' && (
-            <div className="mt-3">
-              <label className="block text-xs font-semibold text-ink">Reason / Clinical Note (optional)</label>
-              <input
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g., Cardiology review or post-lab follow-up"
-                className="mt-1 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm outline-none focus:border-teal-deep"
-              />
-            </div>
-          )}
-
-          <div className="mt-5">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold text-ink">Available Time Slots</span>
-              <span className="font-mono text-[11px] text-ink-muted">
-                Green = Open · Gray = Booked · Red = Override Blocked
-              </span>
-            </div>
-
-            {loadingSlots ? (
-              <div className="py-6 text-center text-xs text-ink-muted">Calculating live slot availability...</div>
-            ) : slots.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-ink-muted">
-                This doctor does not have a scheduled session at the selected branch on {date}. Try another branch or
-                doctor.
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6">
-                {slots.map((slot) => {
-                  const isSelected = selectedSlot?.slotStart === slot.slotStart;
-                  const disabled = slot.status !== 'AVAILABLE';
-                  return (
-                    <button
-                      key={slot.slotStart}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => setSelectedSlot(slot)}
-                      title={slot.overrideReason ?? slot.status}
-                      className={`rounded-lg border px-2.5 py-2 font-mono text-xs transition ${
-                        isSelected
-                          ? 'border-teal-deep bg-teal-deep text-white shadow-sm'
-                          : slot.status === 'AVAILABLE'
-                          ? 'border-emerald-ok/30 bg-emerald-soft/60 text-emerald-ok hover:border-teal-deep'
-                          : slot.status === 'BLOCKED_BY_OVERRIDE'
-                          ? 'cursor-not-allowed border-crimson/25 bg-crimson-soft text-crimson/70 line-through'
-                          : 'cursor-not-allowed border-border bg-surface-subtle text-ink-muted/60 line-through'
-                      }`}
-                    >
-                      {slot.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="mt-5 flex items-center justify-between border-t border-border pt-4">
-            <div className="text-xs text-ink-muted">
-              {selectedSlot ? (
-                <span className="font-semibold text-teal-deep">
-                  Selected: {date} · {selectedSlot.label} UTC ({selectedSlot.roomNumber ?? 'Room assigned'})
+            <div className="mt-6">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-ink">
+                  Available Time Slots ({openSlotCount} open on {date})
                 </span>
+                <span className="font-mono text-[11px] text-ink-muted">
+                  Checkmark = Selected · Green = Open · Struck = Booked / Blocked
+                </span>
+              </div>
+
+              {loadingSlots ? (
+                <SkeletonRows rows={2} />
+              ) : slots.length === 0 ? (
+                <EmptyStateGuide
+                  icon={Clock}
+                  title="No clinic session on this branch and date"
+                  reason="This doctor practices at specific branches on their weekly schedule. Switch branch or choose another doctor to see open times."
+                  actionLabel="Jump to Tomorrow"
+                  onAction={() => {
+                    const next = new Date(date);
+                    next.setUTCDate(next.getUTCDate() + 1);
+                    setDate(next.toISOString().slice(0, 10));
+                  }}
+                />
               ) : (
-                'Select an open green time slot above to reserve atomically.'
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6">
+                  {slots.map((slot) => {
+                    const isSelected = selectedSlot?.slotStart === slot.slotStart;
+                    const disabled = slot.status !== 'AVAILABLE';
+                    return (
+                      <button
+                        key={slot.slotStart}
+                        type="button"
+                        disabled={disabled}
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedSlot(slot)}
+                        title={slot.overrideReason ?? slot.status}
+                        className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2.5 py-2.5 font-mono text-xs transition ${
+                          isSelected
+                            ? 'border-[#04392C] bg-[#04392C] font-bold text-white shadow-sm ring-2 ring-[#04392C]/25'
+                            : slot.status === 'AVAILABLE'
+                            ? 'border-emerald-ok/35 bg-emerald-soft/70 font-medium text-emerald-ok hover:border-[#04392C]'
+                            : slot.status === 'BLOCKED_BY_OVERRIDE'
+                            ? 'cursor-not-allowed border-crimson/25 bg-crimson-soft text-crimson/70 line-through'
+                            : 'cursor-not-allowed border-border bg-surface-subtle text-ink-muted/60 line-through'
+                        }`}
+                      >
+                        {isSelected && <span aria-hidden="true">✓</span>}
+                        <span>{slot.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
+          </div>
+
+          {/* Sticky Bottom Action Bar: Upfront Total Price + Disabled Reason + Consistent Right-Aligned Primary CTA */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border bg-surface-subtle/60 px-6 py-4">
+            <div className="space-y-1">
+              {selectedDoctor && (
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-ink-muted">Consultation total upfront:</span>
+                  <span className="font-mono font-bold tabular-nums text-[#04392C]">
+                    {formatCents(selectedDoctor.consultationFeeCents)}
+                  </span>
+                  {selectedSlot && (
+                    <span className="font-mono text-xs text-ink-muted">
+                      · {date} {selectedSlot.label} UTC
+                    </span>
+                  )}
+                </div>
+              )}
+              {!selectedSlot && (
+                <DisabledActionHint reason="Select any green open time slot above (or switch branch/date) to enable Confirm Booking." />
+              )}
+            </div>
+
             <button
+              type="button"
               disabled={!selectedSlot || busy}
               onClick={handleBook}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-deep px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-bright disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#b8381b] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <CalendarCheck2 className="h-4 w-4" />
-              {busy ? 'Reserving...' : 'Confirm Booking'}
+              <CalendarCheck2 className="h-4 w-4" aria-hidden="true" />
+              <span>{busy ? 'Reserving Slot...' : 'Confirm Booking'}</span>
             </button>
           </div>
         </section>
       )}
 
       {/* Appointments Register */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-border bg-white shadow-xs">
         <div className="border-b border-border px-6 py-4">
           <h2 className="font-display text-lg font-bold text-ink">Appointments Register ({appointments.length})</h2>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-canvas font-mono text-[11px] uppercase text-ink-muted">
-              <tr>
-                <th className="px-5 py-3">Booking</th>
-                <th className="px-5 py-3">Patient (MPI)</th>
-                <th className="px-5 py-3">Doctor & Branch</th>
-                <th className="px-5 py-3">Slot</th>
-                <th className="px-5 py-3">Status / Queue</th>
-                <th className="px-5 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {appointments.map((a) => (
-                <tr key={a.id} className="hover:bg-canvas/60">
-                  <td className="px-5 py-3.5 font-mono text-xs font-semibold text-teal-deep">{a.bookingCode}</td>
-                  <td className="px-5 py-3.5">
-                    <div className="font-semibold text-ink">{a.patient.fullName}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">{a.patient.uhid}</div>
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <div className="font-medium text-ink">{a.doctor.user.fullName}</div>
-                    <div className="text-xs text-ink-muted">
-                      {a.branch.name} ({a.branch.code})
-                    </div>
-                  </td>
-                  <td className="px-5 py-3.5 font-mono text-xs text-ink-muted">{formatUtcDateTime(a.slotStart)}</td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <StatusBadge status={a.status} />
-                      {a.queueEntry && (
-                        <span className="inline-flex items-center gap-1 rounded bg-teal-rail px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
-                          <Ticket className="h-3 w-3" />#{a.queueEntry.tokenNumber}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-5 py-3.5 text-right">
-                    <div className="inline-flex flex-wrap justify-end gap-2">
-                      {canCheckIn && a.status === 'CONFIRMED' && !a.queueEntry && (
-                        <button
-                          disabled={busy}
-                          onClick={() => handleCheckIn(a.id)}
-                          className="rounded-lg bg-teal-deep px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-bright"
-                        >
-                          Check In
-                        </button>
-                      )}
-                      {['CONFIRMED', 'RESCHEDULE_REQUIRED'].includes(a.status) && canBook && (
-                        <button
-                          disabled={busy}
-                          onClick={() => setRescheduleTarget(a)}
-                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-subtle"
-                        >
-                          Reschedule
-                        </button>
-                      )}
-                      {['CONFIRMED', 'RESCHEDULE_REQUIRED'].includes(a.status) && (
-                        <button
-                          disabled={busy}
-                          onClick={() => handleCancel(a)}
-                          className="rounded-lg border border-crimson/30 px-2.5 py-1.5 text-xs font-semibold text-crimson hover:bg-crimson-soft"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {appointments.length === 0 && (
+
+        {loadingList ? (
+          <div className="p-6">
+            <SkeletonRows rows={4} />
+          </div>
+        ) : appointments.length === 0 ? (
+          <div className="p-6">
+            <EmptyStateGuide
+              icon={CalendarCheck2}
+              title="No appointments scheduled yet"
+              reason="Booked consultations across your branch scope will appear here along with live check-in serial numbers."
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border bg-surface-subtle/60 font-mono text-[11px] uppercase text-ink-muted">
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-xs text-ink-muted">
-                    No appointments found for your scope.
-                  </td>
+                  <th className="px-5 py-3">Booking</th>
+                  <th className="px-5 py-3">Patient</th>
+                  <th className="px-5 py-3">Doctor &amp; Branch</th>
+                  <th className="px-5 py-3">Slot</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {appointments.map((a) => (
+                  <tr key={a.id} className="hover:bg-surface-subtle/30">
+                    <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#04392C]">{a.bookingCode}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="font-semibold text-ink">{a.patient.fullName}</div>
+                      <div className="font-mono text-[11px] text-ink-muted">{a.patient.uhid}</div>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="font-medium text-ink">{a.doctor.user.fullName}</div>
+                      <div className="text-xs text-ink-muted">
+                        {a.branch.name} ({a.branch.code})
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-ink-muted">{formatUtcDateTime(a.slotStart)}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge status={a.status} />
+                        {a.queueEntry && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#04392C] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                            <Ticket className="h-3 w-3" aria-hidden="true" />#{a.queueEntry.tokenNumber}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                        {canCheckIn && a.status === 'CONFIRMED' && !a.queueEntry && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleCheckIn(a.id)}
+                            className="rounded-lg bg-[#04392C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065f46]"
+                          >
+                            Check In
+                          </button>
+                        )}
+                        {['CONFIRMED', 'RESCHEDULE_REQUIRED'].includes(a.status) && canBook && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openReschedule(a)}
+                            className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-subtle"
+                          >
+                            Reschedule
+                          </button>
+                        )}
+                        {/* Destructive action separated with explicit divider + Hold-to-Confirm */}
+                        {['CONFIRMED', 'RESCHEDULE_REQUIRED'].includes(a.status) && (
+                          <span className="ml-2 border-l border-border pl-2">
+                            <HoldToConfirmButton
+                              label="Hold to Cancel"
+                              holdingLabel="Cancelling..."
+                              disabled={busy}
+                              onConfirm={() => handleCancel(a)}
+                            />
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
-      {/* Reschedule Modal */}
+      {/* Reschedule Modal (preserves list scroll position on close) */}
       {rescheduleTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+          <div className="w-full max-w-xl rounded-2xl border border-border bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold">Reschedule {rescheduleTarget.bookingCode}</h3>
               <button
-                onClick={() => setRescheduleTarget(null)}
-                className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold"
+                type="button"
+                onClick={closeReschedule}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold"
               >
                 Close
               </button>
@@ -560,12 +670,15 @@ export default function AppointmentsPage() {
             </p>
 
             <div className="mt-4">
-              <label className="block text-xs font-semibold text-ink">Select New Date (UTC)</label>
+              <label htmlFor="reschedule-date" className="block text-xs font-semibold text-ink">
+                New Appointment Date (UTC)
+              </label>
               <input
+                id="reschedule-date"
                 type="date"
                 value={rescheduleDate}
                 onChange={(e) => setRescheduleDate(e.target.value)}
-                className="mt-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm"
+                className="mt-1.5 rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
               />
             </div>
 
@@ -575,17 +688,18 @@ export default function AppointmentsPage() {
                 .map((slot) => (
                   <button
                     key={slot.slotStart}
+                    type="button"
                     disabled={busy}
                     onClick={() => handleReschedule(slot)}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-ok/30 bg-emerald-soft px-2.5 py-2 font-mono text-xs font-semibold text-emerald-ok hover:bg-teal-deep hover:text-white"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-ok/35 bg-emerald-soft px-2.5 py-2 font-mono text-xs font-semibold text-emerald-ok hover:bg-[#04392C] hover:text-white"
                   >
-                    <Clock className="h-3 w-3" />
-                    {slot.label}
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    <span>{slot.label}</span>
                   </button>
                 ))}
               {rescheduleSlots.filter((s) => s.status === 'AVAILABLE').length === 0 && (
                 <div className="col-span-3 py-6 text-center text-xs text-ink-muted">
-                  No open slots on this date. Pick another date.
+                  No open slots on {rescheduleDate}. Choose a different date above.
                 </div>
               )}
             </div>

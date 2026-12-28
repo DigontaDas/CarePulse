@@ -100,15 +100,14 @@ export default function DashboardHomePage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">Unified Patient Portal</div>
-            <h1 className="mt-1 font-display text-3xl font-bold text-ink">Welcome back, {user.fullName}</h1>
-            <p className="mt-1 text-sm text-ink-muted">
-              Track your live consultation queue in real time and access signed reports from every CarePulse branch.
+            <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Welcome back, {user.fullName}</h1>
+            <p className="mt-1 max-w-[58ch] text-sm text-ink-muted">
+              Track your live consultation queue and download signed lab reports from any CarePulse branch.
             </p>
           </div>
           <Link
             href="/dashboard/appointments"
-            className="inline-flex items-center gap-2 rounded-xl bg-teal-deep px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-bright"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
           >
             Book Appointment
             <ArrowRight className="h-4 w-4" />
@@ -255,11 +254,8 @@ export default function DashboardHomePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-xs uppercase tracking-wider text-teal-deep">
-            {user.role.replace(/_/g, ' ')} Workbench
-          </div>
-          <h1 className="mt-1 font-display text-3xl font-bold text-ink">Clinical Command Center</h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Clinical Command Center</h1>
+          <p className="mt-1 max-w-[58ch] text-sm text-ink-muted">
             Live branch telemetry, real-time queue synchronization, and diagnostic workflow controls.
           </p>
         </div>
