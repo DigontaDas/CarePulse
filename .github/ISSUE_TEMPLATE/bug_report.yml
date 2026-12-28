@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a clinical workflow bug, race condition, UI defect, or API error.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Scheduling & Emergency Override Recovery
+        - Live Clinical Queue & TV Board
+        - Diagnostic Lab & Four-Eyes Review
+        - Billing & Integer-Cent Ledger
+        - Unified Patient Directory (MPI) & Optimistic Locking
+        - Authentication, RBAC & Security
+        - Dashboard UI / UX
+        - CI / Deployment
+    validations:
+      required: true
+
+  - type: dropdown
+    id: role
+    attributes:
+      label: User Role Tested
+      options:
+        - SUPER_ADMIN
+        - RECEPTIONIST
+        - DOCTOR
+        - LAB_TECH
+        - PATHOLOGIST
+        - FINANCE_ADMIN
+        - PATIENT
+        - Unauthenticated / Public
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and include any API error code or X-Request-Id.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Sign in as ...
+        2. Navigate to ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
