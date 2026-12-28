@@ -55,10 +55,21 @@ export default function DashboardHomePage() {
         setAppointments(aRes.data);
         setLabOrders(lRes.data);
       } else {
-        const requests: Promise<unknown>[] = [
-          apiRequest<{ data: Appointment[] }>('/appointments?limit=12').then((r) => setAppointments(r.data)).catch(() => {}),
-          apiRequest<{ data: LabOrder[] }>('/lab/orders').then((r) => setLabOrders(r.data)).catch(() => {}),
-        ];
+        const requests: Promise<unknown>[] = [];
+        if (['SUPER_ADMIN', 'RECEPTIONIST', 'DOCTOR'].includes(user.role)) {
+          requests.push(
+            apiRequest<{ data: Appointment[] }>('/appointments?limit=12')
+              .then((r) => setAppointments(r.data))
+              .catch(() => {})
+          );
+        }
+        if (['SUPER_ADMIN', 'RECEPTIONIST', 'DOCTOR', 'LAB_TECH', 'PATHOLOGIST'].includes(user.role)) {
+          requests.push(
+            apiRequest<{ data: LabOrder[] }>('/lab/orders')
+              .then((r) => setLabOrders(r.data))
+              .catch(() => {})
+          );
+        }
         if (['SUPER_ADMIN', 'FINANCE_ADMIN', 'PATHOLOGIST', 'RECEPTIONIST', 'DOCTOR'].includes(user.role)) {
           requests.push(
             apiRequest<{ data: AnalyticsOverview }>('/analytics/overview')

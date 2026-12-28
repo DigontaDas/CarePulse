@@ -49,7 +49,8 @@ doctorsRouter.get(
           : {}),
       },
       include: {
-        user: { select: { id: true, fullName: true, email: true, phone: true } },
+        // Never leak personal doctor email/phone on the public directory
+        user: { select: { id: true, fullName: true } },
         schedules: {
           where: { isActive: true, ...(branchId ? { branchId } : {}) },
           include: { branch: { select: { id: true, code: true, name: true } } },

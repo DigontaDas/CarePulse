@@ -115,6 +115,7 @@ npm test
 4. **`tests/lab.workflow-rbac.test.ts`** — Verifies the full Four-Eyes sample lifecycle, blocks Lab Tech self-approval (`403`), blocks patients from viewing unpublished drafts (`403 REPORT_NOT_PUBLISHED`), blocks cross-patient IDOR access (`403 IDOR_BLOCKED`), and verifies Pathologist SHA-256 sign-off unlocks the report.
 5. **`tests/billing.ledger.test.ts`** — Verifies server-side integer-cent arithmetic, discount validation, partial payments, idempotent payment replay, overpayment rejection (`400 OVERPAYMENT_BLOCKED`), RBAC refund restriction (`403`), over-refund rejection (`400 OVER_REFUND_BLOCKED`), and audited refunds.
 6. **`tests/emergency.override-cascade.test.ts`** — Verifies atomic emergency leave cascade: flags overlapping bookings `RESCHEDULE_REQUIRED`, writes `SCHEDULE_OVERRIDE_ALERT` outbox notifications, logs `OVERRIDE_CASCADE` audit entry, and blocks new bookings inside the window (`409 DOCTOR_UNAVAILABLE_OVERRIDE`).
+7. **`tests/security.rbac-audit.test.ts`** — Verifies OWASP security controls: unauthenticated blocks (`401`), strict Helmet CSP & `Cache-Control: no-store` PHI headers, public doctor PII redaction, cross-branch isolation (`403 CROSS_BRANCH_DENIED`), least-privilege role partitioning across billing & clinical lab endpoints, and patient privilege escalation blocks (`403`).
 
 ---
 

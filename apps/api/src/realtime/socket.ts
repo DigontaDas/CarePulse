@@ -6,7 +6,9 @@ import { verifyAccessToken, type AuthUser } from '../middleware/auth.js';
 let ioInstance: SocketServer | null = null;
 
 export function initSocketServer(httpServer: HttpServer): SocketServer {
-  const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
+  const allowedOrigins = env.CORS_ORIGIN.split(',')
+    .map((s) => s.trim())
+    .filter((o) => o.length > 0 && o !== '*');
 
   ioInstance = new SocketServer(httpServer, {
     cors: {
@@ -53,21 +55,24 @@ export function initSocketServer(httpServer: HttpServer): SocketServer {
       }
     }
 
+    const isSafeRoomId = (val: unknown): val is string =>
+      typeof val === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(val);
+
     // Public waiting-room board subscriptions (masked non-PHI queue tokens)
     socket.on('join:queue-board', (payload: { branchId?: string; doctorId?: string }) => {
-      if (payload?.branchId) {
+      if (isSafeRoomId(payload?.branchId)) {
         socket.join(`queue:branch:${payload.branchId}`);
       }
-      if (payload?.doctorId) {
+      if (isSafeRoomId(payload?.doctorId)) {
         socket.join(`queue:doctor:${payload.doctorId}`);
       }
     });
 
     socket.on('leave:queue-board', (payload: { branchId?: string; doctorId?: string }) => {
-      if (payload?.branchId) {
+      if (isSafeRoomId(payload?.branchId)) {
         socket.leave(`queue:branch:${payload.branchId}`);
       }
-      if (payload?.doctorId) {
+      if (isSafeRoomId(payload?.doctorId)) {
         socket.leave(`queue:doctor:${payload.doctorId}`);
       }
     });

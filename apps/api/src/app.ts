@@ -24,9 +24,13 @@ import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
+  // Never permit wildcard '*' with credentials: true (prevents CORS credential reflection)
+  const allowedOrigins = env.CORS_ORIGIN.split(',')
+    .map((s) => s.trim())
+    .filter((o) => o.length > 0 && o !== '*');
 
   app.use(requestIdMiddleware);
   app.use((req, res, next) => {
@@ -49,7 +53,7 @@ export function createApp() {
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+        if (!origin || allowedOrigins.includes(origin)) {
           callback(null, true);
         } else {
           callback(null, false);
@@ -58,8 +62,16 @@ export function createApp() {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '256kb' }));
   app.use(cookieParser());
+
+  // Prevent browser/proxy disk caching of PHI and financial responses
+  app.use('/api/v1', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
 
   if (env.NODE_ENV !== 'test') {
     app.use(morgan('dev'));

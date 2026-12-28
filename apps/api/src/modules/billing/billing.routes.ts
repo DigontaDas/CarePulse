@@ -68,6 +68,7 @@ export function deriveInvoiceStatus(totalCents: number, paidCents: number, refun
 billingRouter.get(
   '/invoices',
   requireAuth,
+  requireRoles('PATIENT', 'RECEPTIONIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'),
   asyncHandler(async (req, res) => {
     const status = req.query.status as string | undefined;
     const branchId = req.query.branchId as string | undefined;
@@ -118,6 +119,12 @@ billingRouter.post(
     const branchId = body.branchId ?? req.user!.branchId;
     if (!branchId) throw new BadRequestError('branchId is required');
     assertBranchScope(req.user!, branchId);
+
+    const patientExists = await prisma.patientProfile.findUnique({
+      where: { id: body.patientId },
+      select: { id: true },
+    });
+    if (!patientExists) throw new NotFoundError('Patient not found');
 
     const subtotalCents = body.items.reduce((sum, item) => sum + item.quantity * item.unitPriceCents, 0);
     if (body.discountCents > subtotalCents) {

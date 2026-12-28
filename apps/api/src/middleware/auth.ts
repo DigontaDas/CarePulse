@@ -24,13 +24,14 @@ declare global {
 
 export function signAccessToken(payload: AuthUser): string {
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
+    algorithm: 'HS256',
     expiresIn: env.JWT_ACCESS_TTL as jwt.SignOptions['expiresIn'],
   });
 }
 
 export function verifyAccessToken(token: string): AuthUser {
   try {
-    return jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthUser;
+    return jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] }) as AuthUser;
   } catch {
     throw new UnauthorizedError('Invalid or expired access token', 'INVALID_TOKEN');
   }

@@ -18,6 +18,15 @@ export const authRouter = Router();
 
 const REFRESH_COOKIE = 'carepulse_refresh';
 
+function clearRefreshCookie(res: Response) {
+  res.clearCookie(REFRESH_COOKIE, {
+    httpOnly: true,
+    secure: env.COOKIE_SECURE,
+    sameSite: env.COOKIE_SECURE ? 'none' : 'lax',
+    path: '/api/v1/auth',
+  });
+}
+
 function setRefreshCookie(res: Response, token: string, expiresAt: Date) {
   res.cookie(REFRESH_COOKIE, token, {
     httpOnly: true,
@@ -104,7 +113,7 @@ authRouter.post(
         },
       });
     } catch {
-      res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+      clearRefreshCookie(res);
       res.json({ data: { authenticated: false, accessToken: null, user: null } });
     }
   })
@@ -112,6 +121,7 @@ authRouter.post(
 
 authRouter.post(
   '/refresh',
+  authRateLimiter,
   asyncHandler(async (req, res) => {
     const rawToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     if (!rawToken) {
@@ -133,7 +143,7 @@ authRouter.post(
   asyncHandler(async (req, res) => {
     const rawToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     await revokeRefreshToken(rawToken);
-    res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+    clearRefreshCookie(res);
     res.json({ data: { loggedOut: true } });
   })
 );

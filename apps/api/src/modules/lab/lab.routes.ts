@@ -77,6 +77,7 @@ labRouter.get(
 labRouter.get(
   '/orders',
   requireAuth,
+  requireRoles('PATIENT', 'RECEPTIONIST', 'DOCTOR', 'LAB_TECH', 'PATHOLOGIST', 'SUPER_ADMIN'),
   asyncHandler(async (req, res) => {
     const status = req.query.status as string | undefined;
     const branchId = req.query.branchId as string | undefined;
@@ -117,7 +118,9 @@ labRouter.get(
       take: 100,
     });
 
-    // Strict medical privacy: patients can track sample progress, but NEVER see unapproved draft results!
+    // Strict PHI minimization:
+    // - Patients never see unapproved draft results.
+    // - Receptionists see order status/barcodes for desk coordination, never raw pathology values.
     const sanitized =
       req.user!.role === 'PATIENT'
         ? orders.map((o) =>
@@ -130,6 +133,13 @@ labRouter.get(
                   reviewNotes: null,
                 }
           )
+        : req.user!.role === 'RECEPTIONIST'
+        ? orders.map((o) => ({
+            ...o,
+            resultData: null,
+            techNotes: null,
+            reviewNotes: null,
+          }))
         : orders;
 
     res.json({ data: sanitized });
@@ -637,10 +647,11 @@ labRouter.patch(
   })
 );
 
-// Signed Clinical Report View (strict IDOR & publication gate)
+// Signed Clinical Report View (strict RBAC, IDOR & publication gate)
 labRouter.get(
   '/orders/:id/report',
   requireAuth,
+  requireRoles('PATIENT', 'DOCTOR', 'LAB_TECH', 'PATHOLOGIST', 'SUPER_ADMIN'),
   asyncHandler(async (req, res) => {
     const order = await prisma.labOrder.findUnique({
       where: { id: String(req.params.id) },
