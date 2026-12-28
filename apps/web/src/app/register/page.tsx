@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
+import { CarePulse3DLogo } from '@/components/CarePulse3DLogo';
 import { DisabledActionHint, FieldError } from '@/components/CraftPrimitives';
 
 export default function RegisterPage() {
@@ -72,11 +73,9 @@ export default function RegisterPage() {
     <div className="min-h-screen bg-surface-subtle/50 px-4 py-10">
       <div className="mx-auto max-w-xl">
         <div className="mb-6 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#04392C] font-display text-sm font-extrabold text-white">
-              CP
-            </span>
-            <span className="font-display text-lg font-bold text-[#04392C]">CarePulse</span>
+          <Link href="/" className="flex items-center gap-3">
+            <CarePulse3DLogo size="sm" />
+            <span className="font-display text-lg font-extrabold text-[#04392C]">CarePulse</span>
           </Link>
           <Link href="/login" className="text-xs font-semibold text-[#04392C] hover:underline">
             Already registered? Sign In →

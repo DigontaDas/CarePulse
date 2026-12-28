@@ -8,6 +8,7 @@ import { connectSocket } from '@/lib/socket';
 import type { Branch, LiveQueueGroup } from '@/lib/types';
 import { StatusBadge } from '@/components/StatusBadge';
 import { OdometerNumber } from '@/components/CraftPrimitives';
+import { CarePulse3DLogo } from '@/components/CarePulse3DLogo';
 
 export default function PublicQueueBoardPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -71,9 +72,7 @@ export default function PublicQueueBoardPage() {
       <header className="border-b border-white/10 bg-black/20 px-6 py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D94826] font-display text-base font-extrabold">
-              CP
-            </span>
+            <CarePulse3DLogo size="md" />
             <div>
               <h1 className="font-display text-xl font-bold">CarePulse Waiting Room Display</h1>
               <div className="flex items-center gap-2 font-mono text-[11px] text-emerald-200">

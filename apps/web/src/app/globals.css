@@ -3,17 +3,20 @@
 @theme {
   --color-canvas: #ffffff;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f2f5f4;
-  --color-border: #dce3e1;
-  --color-ink: #0d1b1a;
-  --color-ink-muted: #475a58;
+  --color-surface-subtle: #f1f6f5;
+  --color-border: #d9e4e2;
+  --color-ink: #0c1d1b;
+  --color-ink-muted: #465b59;
   --color-teal-deep: #04392c;
-  --color-teal-rail: #042b22;
-  --color-teal-bright: #0a5c47;
-  --color-teal-soft: #e6f4ef;
+  --color-teal-rail: #03261d;
+  --color-teal-bright: #0a634d;
+  --color-teal-soft: #e6f6f0;
+  --color-cyan-clinical: #0e7490;
+  --color-cyan-soft: #ecfeff;
   --color-accent: #d94826;
-  --color-amber-alert: #b86b09;
-  --color-amber-soft: #fef5e7;
+  --color-apricot-soft: #fff4ed;
+  --color-amber-alert: #c26d0a;
+  --color-amber-soft: #fef6e4;
   --color-crimson: #b42318;
   --color-crimson-soft: #fef3f2;
   --color-emerald-ok: #067647;
@@ -52,18 +55,18 @@
 
 @keyframes pulseRing {
   0% {
-    box-shadow: 0 0 0 0 rgba(6, 118, 71, 0.45);
+    box-shadow: 0 0 0 0 rgba(14, 116, 144, 0.45);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(6, 118, 71, 0);
+    box-shadow: 0 0 0 9px rgba(14, 116, 144, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(6, 118, 71, 0);
+    box-shadow: 0 0 0 0 rgba(14, 116, 144, 0);
   }
 }
 
 .live-pulse {
-  animation: pulseRing 2s infinite;
+  animation: pulseRing 2.1s infinite;
 }
 
 @keyframes checkmarkDraw {
@@ -94,6 +97,74 @@
 
 .toast-enter {
   animation: toastEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ecgSweep {
+  0% {
+    stroke-dashoffset: 1400;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ecg-sweep {
+  stroke-dasharray: 1400;
+  animation: ecgSweep 5.5s linear infinite;
+}
+
+@keyframes ecgLogoPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.ecg-logo-pulse {
+  animation: ecgLogoPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes kenBurnsSlow {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.ken-burns-slow {
+  animation: kenBurnsSlow 18s ease-in-out infinite;
+}
+
+@keyframes floatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.float-gentle {
+  animation: floatGentle 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-pulse,
+  .ecg-sweep,
+  .ecg-logo-pulse,
+  .ken-burns-slow,
+  .float-gentle {
+    animation: none !important;
+  }
 }
 
 @media print {

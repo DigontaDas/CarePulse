@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg3d" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D9488" />
+      <stop offset="52%" stop-color="#04392C" />
+      <stop offset="100%" stop-color="#022C22" />
+    </linearGradient>
+    <linearGradient id="rim3d" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#34D399" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0.8" />
+    </linearGradient>
+    <linearGradient id="pulse3d" x1="16" y1="22" x2="48" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF7A59" />
+      <stop offset="100%" stop-color="#D94826" />
+    </linearGradient>
+    <linearGradient id="shine" x1="12" y1="8" x2="42" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <!-- 3D Extruded Depth Base -->
+  <rect x="6" y="10" width="52" height="50" rx="16" fill="#021F18" />
+  <!-- Main 3D Clinical Tile -->
+  <rect x="6" y="6" width="52" height="50" rx="16" fill="url(#bg3d)" stroke="url(#rim3d)" stroke-width="2" />
+  <!-- Specular Top Glass Reflection -->
+  <path d="M22 7H42C50.28 7 57 13.72 57 22V24C44 20 22 25 7 32V22C7 13.72 13.72 7 22 7Z" fill="url(#shine)" />
+  <!-- 3D Floating Coral Medical Cross Badge -->
+  <rect x="26" y="15" width="12" height="32" rx="4" fill="#7C1D0C" transform="translate(0,2)" />
+  <rect x="16" y="25" width="32" height="12" rx="4" fill="#7C1D0C" transform="translate(0,2)" />
+  <rect x="26" y="15" width="12" height="32" rx="4" fill="url(#pulse3d)" />
+  <rect x="16" y="25" width="32" height="12" rx="4" fill="url(#pulse3d)" />
+  <!-- Crisp White ECG Pulse Overlay -->
+  <path d="M16 31H24L27.5 23.5L32.5 38.5L36.5 27.5L39.5 31H48" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

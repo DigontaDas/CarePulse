@@ -21,6 +21,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import type { Role } from '@/lib/types';
 import { ToastStack } from '@/components/CraftPrimitives';
+import { CarePulse3DLogo } from '@/components/CarePulse3DLogo';
 
 interface NavItem {
   href: string;
@@ -130,13 +131,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Deep-Emerald Left Rail */}
       <aside className="no-print hidden w-64 shrink-0 flex-col bg-teal-rail text-white lg:flex">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#D94826] font-display text-sm font-extrabold text-white">
-              CP
-            </span>
+          <Link href="/dashboard" className="flex items-center gap-3">
+            <CarePulse3DLogo size="sm" />
             <div>
               <div className="font-display text-base font-bold leading-none">CarePulse</div>
-              <div className="mt-0.5 font-mono text-[10px] text-emerald-200/80">
+              <div className="mt-0.5 font-mono text-[10px] text-cyan-300">
                 {userBranch ? userBranch.code : 'ALL BRANCHES'}
               </div>
             </div>
