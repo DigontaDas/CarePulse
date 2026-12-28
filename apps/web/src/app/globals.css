@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f6f8f7;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #eef3f2;
+  --color-border: #d7e1df;
+  --color-ink: #0f1e20;
+  --color-ink-muted: #4b6164;
+  --color-teal-deep: #0b4f4a;
+  --color-teal-rail: #092c2a;
+  --color-teal-bright: #147a72;
+  --color-teal-soft: #e4f2f0;
+  --color-amber-alert: #c97a10;
+  --color-amber-soft: #fdf4e3;
+  --color-crimson: #b93829;
+  --color-crimson-soft: #fceceb;
+  --color-emerald-ok: #156e45;
+  --color-emerald-soft: #e6f6ee;
+
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.clinical-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(11, 79, 74, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 79, 74, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@keyframes pulseRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(20, 122, 114, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(20, 122, 114, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(20, 122, 114, 0);
+  }
+}
+
+.live-pulse {
+  animation: pulseRing 2s infinite;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
