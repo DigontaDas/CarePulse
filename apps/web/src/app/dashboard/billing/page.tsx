@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CreditCard, Percent, RotateCcw, XCircle } from 'lucide-react';
+import { CreditCard, Percent, Plus, RotateCcw, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest, createIdempotencyKey } from '@/lib/api';
-import type { Invoice } from '@/lib/types';
+import type { Invoice, PatientRecord } from '@/lib/types';
 import { StatusBadge, formatCents, formatUtcDateTime } from '@/components/StatusBadge';
 import {
   AnimatedCheckmark,
@@ -17,11 +17,21 @@ import {
 } from '@/components/CraftPrimitives';
 
 export default function BillingLedgerPage() {
-  const { user } = useAuth();
+  const { user, branches } = useAuth();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [patients, setPatients] = useState<PatientRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const scrollPosRef = useRef(0);
+
+  const [showCreateInvoice, setShowCreateInvoice] = useState(false);
+  const [createInvForm, setCreateInvForm] = useState({
+    patientId: '',
+    branchId: '',
+    type: 'PROCEDURE',
+    description: 'ECG & Cardiac Stress Assessment',
+    unitPriceDollars: '95.00',
+  });
 
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
   const [payDollars, setPayDollars] = useState('');
@@ -60,7 +70,47 @@ export default function BillingLedgerPage() {
 
   useEffect(() => {
     loadInvoices().catch(() => {});
-  }, [loadInvoices]);
+    if (user && ['RECEPTIONIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'].includes(user.role)) {
+      apiRequest<{ data: PatientRecord[] }>('/patients?limit=50')
+        .then((res) => {
+          setPatients(res.data);
+          if (res.data[0]) setCreateInvForm((prev) => ({ ...prev, patientId: prev.patientId || res.data[0].id }));
+        })
+        .catch(() => {});
+    }
+  }, [loadInvoices, user]);
+
+  async function handleCreateInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    const unitPriceCents = Math.round((Number(createInvForm.unitPriceDollars) || 0) * 100);
+    if (!createInvForm.patientId || unitPriceCents <= 0) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ data: Invoice }>('/billing/invoices', {
+        method: 'POST',
+        body: {
+          patientId: createInvForm.patientId,
+          branchId: createInvForm.branchId || user?.branchId || branches[0]?.id,
+          items: [
+            {
+              type: createInvForm.type,
+              description: createInvForm.description,
+              quantity: 1,
+              unitPriceCents,
+            },
+          ],
+        },
+      });
+      setFeedback({ type: 'ok', text: `Created invoice ${res.data.invoiceNumber} for ${formatCents(unitPriceCents)}.` });
+      closeModal(() => setShowCreateInvoice(false));
+      await loadInvoices();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Unable to create invoice.' });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   // Inline payment validation
   const payCents = Math.round((Number(payDollars) || 0) * 100);
@@ -168,11 +218,23 @@ export default function BillingLedgerPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Billing, Partial Payments &amp; Refunds</h1>
-        <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
-          Row-locked integer-cent balances block overpayments and over-refunds while preserving every ledger entry.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Billing, Partial Payments &amp; Refunds</h1>
+          <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
+            Row-locked integer-cent balances block overpayments and over-refunds while preserving every ledger entry.
+          </p>
+        </div>
+        {canCollect && (
+          <button
+            type="button"
+            onClick={() => openModal(() => setShowCreateInvoice(true))}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>New Invoice</span>
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -389,6 +451,94 @@ export default function BillingLedgerPage() {
           })
         )}
       </div>
+
+      {/* Create Custom Invoice Modal */}
+      {showCreateInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">Create New Invoice</h3>
+            <form onSubmit={handleCreateInvoice} className="mt-4 space-y-3.5">
+              <div>
+                <label htmlFor="inv-patient" className="block text-xs font-semibold text-ink">
+                  Patient (Unified MPI)
+                </label>
+                <select
+                  id="inv-patient"
+                  required
+                  value={createInvForm.patientId}
+                  onChange={(e) => setCreateInvForm({ ...createInvForm, patientId: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                >
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName} ({p.uhid})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="inv-type" className="block text-xs font-semibold text-ink">
+                  Service Category
+                </label>
+                <select
+                  id="inv-type"
+                  value={createInvForm.type}
+                  onChange={(e) => setCreateInvForm({ ...createInvForm, type: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                >
+                  <option value="PROCEDURE">Clinical Procedure</option>
+                  <option value="CONSULTATION">Consultation</option>
+                  <option value="LAB_TEST">Diagnostic Test</option>
+                  <option value="OTHER">Other Service</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="inv-desc" className="block text-xs font-semibold text-ink">
+                  Line Item Description
+                </label>
+                <input
+                  id="inv-desc"
+                  required
+                  value={createInvForm.description}
+                  onChange={(e) => setCreateInvForm({ ...createInvForm, description: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="inv-price" className="block text-xs font-semibold text-ink">
+                  Amount (USD)
+                </label>
+                <input
+                  id="inv-price"
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  required
+                  value={createInvForm.unitPriceDollars}
+                  onChange={(e) => setCreateInvForm({ ...createInvForm, unitPriceDollars: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                <button
+                  type="button"
+                  onClick={() => closeModal(() => setShowCreateInvoice(false))}
+                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white"
+                >
+                  {busy ? 'Creating...' : 'Create Invoice'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Collect Payment Modal */}
       {payTarget && (

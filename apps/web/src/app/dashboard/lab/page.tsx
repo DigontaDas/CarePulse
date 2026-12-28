@@ -756,8 +756,8 @@ export default function LabPipelinePage() {
 
       {/* Printable Official Signed Report */}
       {reportView && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4">
-          <div className="w-full max-w-3xl rounded-2xl border border-border bg-white p-8 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 print:static print:block print:bg-white print:p-0">
+          <div className="w-full max-w-3xl rounded-2xl border border-border bg-white p-8 shadow-2xl print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
             <div className="no-print mb-4 flex justify-end gap-2">
               <button
                 type="button"

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
 
 /**
  * Scroll-triggered entrance reveal using IntersectionObserver (GPU-accelerated, zero jank).
@@ -131,69 +130,59 @@ export function MagneticWrap({
   );
 }
 
+const CINEMA_SLIDES = [
+  {
+    src: '/images/clinic-hero.jpg',
+    alt: 'Cardiologist speaking calmly with a patient inside a sunlit CarePulse consultation room',
+  },
+  {
+    src: '/images/lab-diagnostics.webp',
+    alt: 'Diagnostic laboratory specialists examining clinical samples with precision',
+  },
+  {
+    src: '/images/clinic-care-team.jpg',
+    alt: 'Doctor and nurse reviewing a unified patient record with a patient',
+  },
+];
+
 /**
- * Ambient HD Clinic & Diagnostic Video Showcase with Play/Pause accessibility control.
+ * Silky 60fps GPU-Composited Editorial Cinema Reel
+ * Uses pure hardware-accelerated CSS opacity + scale3d crossfades across crisp full-resolution
+ * clinical photographs (zero 16fps video judder, zero floating AI pills overlaid on the image).
  */
 export function AmbientVideoShowcase() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [playing, setPlaying] = useState(true);
-  const [videoFailed, setVideoFailed] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
 
-  function togglePlayback() {
-    const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) {
-      v.play().catch(() => {});
-      setPlaying(true);
-    } else {
-      v.pause();
-      setPlaying(false);
-    }
-  }
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % CINEMA_SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
-    <div className="group relative overflow-hidden rounded-3xl border border-white/15 bg-[#031b15] shadow-2xl">
-      {!videoFailed ? (
-        <video
-          ref={videoRef}
-          src="/videos/carepulse-ambient.mp4"
-          poster="/images/clinic-hero.jpg"
-          autoPlay
-          muted
-          loop
-          playsInline
-          onError={() => setVideoFailed(true)}
-          className="aspect-[16/9] max-h-[560px] w-full object-cover"
-        />
-      ) : (
-        <img
-          src="/images/clinic-hero.jpg"
-          alt="Doctor consulting with a patient inside a sunlit CarePulse clinic room"
-          className="ken-burns-slow aspect-[16/9] max-h-[560px] w-full object-cover"
-        />
-      )}
-
-      {/* Subtle multi-tone bottom scrim for legible caption & motion toggle */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#031b15]/90 via-[#031b15]/40 to-transparent" />
-
-      <div className="absolute right-4 bottom-4 left-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 rounded-full border border-white/20 bg-black/45 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md">
-          <span className="h-2 w-2 rounded-full bg-cyan-400 live-pulse" />
-          <span>Downtown · Northside · Westgate Clinic Walkthrough</span>
-        </div>
-
-        {!videoFailed && (
-          <button
-            type="button"
-            onClick={togglePlayback}
-            aria-label={playing ? 'Pause clinic reel' : 'Play clinic reel'}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/55 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/80"
-          >
-            {playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
-            <span>{playing ? 'Pause Reel' : 'Play Reel'}</span>
-          </button>
-        )}
-      </div>
+    <div className="relative aspect-[16/9] max-h-[560px] w-full overflow-hidden rounded-3xl border border-border bg-[#031b15] shadow-xl">
+      {CINEMA_SLIDES.map((slide, idx) => {
+        const isActive = idx === activeIndex;
+        return (
+          <img
+            key={slide.src}
+            src={slide.src}
+            alt={slide.alt}
+            loading={idx === 0 ? 'eager' : 'lazy'}
+            style={{
+              transform: isActive ? 'scale3d(1.045, 1.045, 1)' : 'scale3d(1.0, 1.0, 1)',
+              transitionProperty: 'opacity, transform',
+              transitionDuration: '1200ms, 6000ms',
+              transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1), linear',
+              willChange: 'opacity, transform',
+            }}
+            className={`absolute inset-0 h-full w-full object-cover object-center ${
+              isActive ? 'z-10 opacity-100' : 'z-0 opacity-0'
+            }`}
+          />
+        );
+      })}
     </div>
   );
 }

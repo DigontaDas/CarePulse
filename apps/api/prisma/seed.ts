@@ -518,6 +518,35 @@ async function main() {
     },
   });
 
+  // Two confirmed late-morning slots for Dr. Thorne today so judges can immediately test
+  // Check-In OR the Emergency Leave Override Cascade without creating bookings first
+  await prisma.appointment.createMany({
+    data: [
+      {
+        bookingCode: 'APT-TODAY-1006',
+        patientId: patients[1].profile.id,
+        doctorId: drThorne.profile.id,
+        branchId: downtown.id,
+        slotStart: utcSlot(0, 11, 0),
+        slotEnd: utcSlot(0, 11, 15),
+        status: 'CONFIRMED',
+        reason: 'Post-stress test follow-up',
+        bookedById: recDowntown.id,
+      },
+      {
+        bookingCode: 'APT-TODAY-1007',
+        patientId: patients[4].profile.id,
+        doctorId: drThorne.profile.id,
+        branchId: downtown.id,
+        slotStart: utcSlot(0, 11, 15),
+        slotEnd: utcSlot(0, 11, 30),
+        status: 'CONFIRMED',
+        reason: 'Hypertension medication titration',
+        bookedById: recDowntown.id,
+      },
+    ],
+  });
+
   // Tomorrow appointment for Amina at Northside (demonstrates cross-branch unified MPI!)
   const apptTomorrowCrossBranch = await prisma.appointment.create({
     data: {

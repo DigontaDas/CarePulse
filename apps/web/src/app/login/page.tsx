@@ -77,10 +77,12 @@ export default function LoginPage() {
   const [selectedRoleEmail, setSelectedRoleEmail] = useState('admin@carepulse.health');
   const [error, setError] = useState<{ msg: string; fix: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [activeSubmittingEmail, setActiveSubmittingEmail] = useState<string | null>(null);
 
   async function handleLogin(targetEmail: string, targetPassword: string) {
     setError(null);
     setSubmitting(true);
+    setActiveSubmittingEmail(targetEmail);
     try {
       await login(targetEmail, targetPassword);
       router.push('/dashboard');
@@ -108,6 +110,7 @@ export default function LoginPage() {
       }
     } finally {
       setSubmitting(false);
+      setActiveSubmittingEmail(null);
     }
   }
 
@@ -230,7 +233,11 @@ export default function LoginPage() {
                         {selected && <Check className="h-3 w-3" aria-hidden="true" />}
                         {acct.role}
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 text-ink-muted transition group-hover:translate-x-1 group-hover:text-[#04392C]" />
+                      {activeSubmittingEmail === acct.email ? (
+                        <span className="font-mono text-[10px] font-semibold text-[#D94826]">Signing in...</span>
+                      ) : (
+                        <ArrowRight className="h-3.5 w-3.5 text-ink-muted transition group-hover:translate-x-1 group-hover:text-[#04392C]" />
+                      )}
                     </div>
                     <div className="mt-2 font-display text-sm font-bold text-ink">{acct.name}</div>
                     <div className="font-mono text-[11px] text-[#0e7490]">{acct.email}</div>

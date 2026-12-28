@@ -12,6 +12,9 @@ const BRANCH_PILLS = [
   { code: 'WGT', name: 'Westgate Family Health Hub', tone: 'bg-amber-400' },
 ];
 
+const SWAGGER_DOCS_URL =
+  (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/api\/v1\/?$/, '') + '/api/docs';
+
 export function CreativeFooter() {
   return (
     <footer className="relative overflow-hidden bg-[#031b15] text-white">
@@ -112,7 +115,7 @@ export function CreativeFooter() {
               <ul className="mt-4 space-y-2.5 text-sm text-emerald-100/80">
                 <li>
                   <a
-                    href="http://localhost:4000/api/docs"
+                    href={SWAGGER_DOCS_URL}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 transition hover:text-white"
