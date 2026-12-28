@@ -1,0 +1,58 @@
+name: Security Hygiene
+
+on:
+  push:
+    branches: [main, develop, 'release/**']
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Secret Guard, Schema Validation & Dependency Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no environment secret files are tracked in Git
+        run: |
+          TRACKED_ENV=$(git ls-files | grep -E '(^|/)\.env($|\.(local|development|production|test))' | grep -v '\.example$' || true)
+          if [ -n "$TRACKED_ENV" ]; then
+            echo "ERROR: Tracked secret env file detected:"
+            echo "$TRACKED_ENV"
+            exit 1
+          fi
+          echo "OK: Zero secret .env files tracked in git."
+
+      - name: Verify no hardcoded Supabase or Postgres passwords in source
+        run: |
+          if git grep -nE 'postgresql://[^:]+:[^@]+@.*pooler\.supabase\.com' -- ':(exclude)*.example' ':(exclude)docs/DEPLOYMENT.md'; then
+            echo "ERROR: Hardcoded Supabase connection string detected!"
+            exit 1
+          fi
+          echo "OK: No hardcoded database credentials found."
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate Prisma schema integrity
+        run: npx --workspace @carepulse/api prisma validate
+
+      - name: Audit production dependencies (critical severity gate)
+        run: npm audit --omit=dev --audit-level=critical
