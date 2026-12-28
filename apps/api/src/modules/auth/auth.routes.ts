@@ -1,0 +1,122 @@
+import { Router, type Response } from 'express';
+import { z } from 'zod';
+import { env } from '../../config/env.js';
+import { authRateLimiter } from '../../middleware/rateLimiter.js';
+import { requireAuth } from '../../middleware/auth.js';
+import { asyncHandler } from '../../middleware/errorHandler.js';
+import { validate } from '../../middleware/validate.js';
+import { UnauthorizedError } from '../../utils/errors.js';
+import {
+  getFullUserProfile,
+  loginWithEmailPassword,
+  registerPatientSelfService,
+  revokeRefreshToken,
+  rotateRefreshToken,
+} from './auth.service.js';
+
+export const authRouter = Router();
+
+const REFRESH_COOKIE = 'carepulse_refresh';
+
+function setRefreshCookie(res: Response, token: string, expiresAt: Date) {
+  res.cookie(REFRESH_COOKIE, token, {
+    httpOnly: true,
+    secure: env.COOKIE_SECURE,
+    sameSite: env.COOKIE_SECURE ? 'none' : 'lax',
+    expires: expiresAt,
+    path: '/api/v1/auth',
+  });
+}
+
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+});
+
+const registerSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+  fullName: z.string().min(2).max(120),
+  phone: z.string().min(7).max(24),
+  dateOfBirth: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date of birth'),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER']),
+  bloodGroup: z.string().max(10).optional(),
+  nationalId: z.string().max(40).optional(),
+  address: z.string().max(250).optional(),
+  branchId: z.string().min(1),
+});
+
+authRouter.post(
+  '/login',
+  authRateLimiter,
+  validate({ body: loginSchema }),
+  asyncHandler(async (req, res) => {
+    const { email, password } = req.body as z.infer<typeof loginSchema>;
+    const result = await loginWithEmailPassword(email, password);
+    setRefreshCookie(res, result.rawRefreshToken, result.expiresAt);
+    res.json({
+      data: {
+        accessToken: result.accessToken,
+        user: result.authUser,
+      },
+    });
+  })
+);
+
+authRouter.post(
+  '/register',
+  authRateLimiter,
+  validate({ body: registerSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof registerSchema>;
+    const result = await registerPatientSelfService({
+      ...body,
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
+    setRefreshCookie(res, result.rawRefreshToken, result.expiresAt);
+    res.status(201).json({
+      data: {
+        accessToken: result.accessToken,
+        user: result.authUser,
+      },
+    });
+  })
+);
+
+authRouter.post(
+  '/refresh',
+  asyncHandler(async (req, res) => {
+    const rawToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    if (!rawToken) {
+      throw new UnauthorizedError('Missing refresh token cookie', 'MISSING_REFRESH_TOKEN');
+    }
+    const result = await rotateRefreshToken(rawToken);
+    setRefreshCookie(res, result.rawRefreshToken, result.expiresAt);
+    res.json({
+      data: {
+        accessToken: result.accessToken,
+        user: result.authUser,
+      },
+    });
+  })
+);
+
+authRouter.post(
+  '/logout',
+  asyncHandler(async (req, res) => {
+    const rawToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    await revokeRefreshToken(rawToken);
+    res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+    res.json({ data: { loggedOut: true } });
+  })
+);
+
+authRouter.get(
+  '/me',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const profile = await getFullUserProfile(req.user!.id);
+    res.json({ data: profile });
+  })
+);
