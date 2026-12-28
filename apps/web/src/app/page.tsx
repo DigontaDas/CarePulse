@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { ArrowRight, Check, FlaskConical, Radio, ShieldCheck } from 'lucide-react';
 import { MorphingNav } from '@/components/MorphingNav';
 import { CreativeFooter } from '@/components/CreativeFooter';
 import {
@@ -83,7 +82,7 @@ export default function LandingPage() {
                 className="inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#D94826] to-[#ea580c] px-8 py-4 text-base font-semibold text-white shadow-[0_14px_30px_-8px_rgba(217,72,38,0.5)] transition hover:brightness-105"
               >
                 <span>Open the 7-Role Clinic Demo</span>
-                <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                <span aria-hidden="true">→</span>
               </Link>
             </MagneticWrap>
           </div>
@@ -120,19 +119,17 @@ export default function LandingPage() {
                   className="aspect-[16/10] w-full object-cover transition duration-700 hover:scale-[1.03]"
                 />
               </div>
-              <div className="mt-6 flex items-start gap-3.5">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#0e7490] text-white shadow-sm">
-                  <FlaskConical className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h3 className="font-display text-2xl font-bold text-[#0c4a6e]">
-                    Barcoded samples &amp; four-eyes pathologist sign-off
-                  </h3>
-                  <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-ink-muted">
-                    Technicians barcode samples and log results against clinical reference ranges, but reports only
-                    unlock for patients after an authorized pathologist signs them with a tamper-evident SHA-256 digest.
-                  </p>
+              <div className="mt-6 border-t border-cyan-900/10 pt-5">
+                <div className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#0e7490]">
+                  01 · Diagnostic Laboratory
                 </div>
+                <h3 className="mt-2 font-display text-2xl font-bold text-[#0c4a6e]">
+                  Barcoded samples &amp; four-eyes pathologist sign-off
+                </h3>
+                <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-ink-muted">
+                  Technicians barcode samples and log results against clinical reference ranges, but reports only
+                  unlock for patients after an authorized pathologist signs them with a tamper-evident SHA-256 digest.
+                </p>
               </div>
             </Tilt3DCard>
           </ScrollReveal>
@@ -148,38 +145,34 @@ export default function LandingPage() {
                     className="aspect-[16/10] w-full object-cover transition duration-700 hover:scale-[1.03]"
                   />
                 </div>
-                <div className="mt-5 flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D94826] text-white shadow-sm">
-                    <Radio className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h3 className="font-display text-xl font-bold text-ink">
-                      Zero double-booking &amp; live queue ETAs
-                    </h3>
-                    <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-ink-muted">
-                      Row locks stop slot collisions. Emergency doctor overrides automatically flag affected visits and
-                      queue recovery alerts for reception.
-                    </p>
+                <div className="mt-5 border-t border-orange-900/10 pt-4">
+                  <div className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#D94826]">
+                    02 · Scheduling &amp; Live Queues
                   </div>
+                  <h3 className="mt-1.5 font-display text-xl font-bold text-ink">
+                    Zero double-booking &amp; live queue ETAs
+                  </h3>
+                  <p className="mt-1.5 max-w-[46ch] text-sm leading-relaxed text-ink-muted">
+                    Row locks stop slot collisions. Emergency doctor overrides automatically flag affected visits and
+                    queue recovery alerts for reception.
+                  </p>
                 </div>
               </Tilt3DCard>
             </ScrollReveal>
 
             <ScrollReveal delayMs={180}>
               <Tilt3DCard className="rounded-3xl border border-emerald-800/15 bg-gradient-to-br from-[#e6f6f0] via-white to-[#ecfdf5] p-6 shadow-sm">
-                <div className="flex items-start gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#04392C] text-white shadow-sm">
-                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h3 className="font-display text-xl font-bold text-[#04392C]">
-                      One MPI record + optimistic conflict safety
-                    </h3>
-                    <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-ink-muted">
-                      Visit Downtown today and Northside next week without re-registering. Version checks catch
-                      concurrent staff edits with a 409 diff modal and log every change.
-                    </p>
+                <div>
+                  <div className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#04392C]">
+                    03 · Unified Master Patient Index
                   </div>
+                  <h3 className="mt-1.5 font-display text-xl font-bold text-[#04392C]">
+                    One MPI record + optimistic conflict safety
+                  </h3>
+                  <p className="mt-1.5 max-w-[46ch] text-sm leading-relaxed text-ink-muted">
+                    Visit Downtown today and Northside next week without re-registering. Version checks catch
+                    concurrent staff edits with a 409 diff modal and log every change.
+                  </p>
                 </div>
               </Tilt3DCard>
             </ScrollReveal>
@@ -217,7 +210,7 @@ export default function LandingPage() {
                   className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#04392C] shadow-md transition hover:bg-cyan-50"
                 >
                   <span>Create a Patient Profile</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <span aria-hidden="true">→</span>
                 </Link>
               </MagneticWrap>
             </div>
@@ -305,10 +298,9 @@ export default function LandingPage() {
               <ScrollReveal key={r.author} delayMs={(i + 1) * 90}>
                 <Tilt3DCard maxTilt={4} className={`rounded-3xl border p-6 shadow-xs ${r.cardClass}`}>
                   <p className="max-w-[48ch] text-sm leading-relaxed text-ink">&ldquo;{r.quote}&rdquo;</p>
-                  <footer className="mt-4 flex items-center gap-2 text-xs">
-                    <Check className="h-3.5 w-3.5 text-emerald-ok" aria-hidden="true" />
+                  <footer className="mt-4 border-l-2 border-[#04392C]/35 pl-3 text-xs">
                     <span className="font-semibold text-ink">{r.author}</span>
-                    <span className="text-ink-muted">· {r.context}</span>
+                    <span className="text-ink-muted"> · {r.context}</span>
                   </footer>
                 </Tilt3DCard>
               </ScrollReveal>

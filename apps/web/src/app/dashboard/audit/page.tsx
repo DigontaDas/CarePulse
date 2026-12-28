@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import type { AuditLogItem, NotificationItem } from '@/lib/types';
@@ -43,9 +43,12 @@ export default function AuditAndOutboxPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Audit Trail &amp; Outbox</h1>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+            Governance &amp; Event Reliability
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Audit Trail &amp; Outbox</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
             Inspect append-only before/after JSON diffs for every clinical or billing mutation and track reliable
             notification delivery.
@@ -55,10 +58,9 @@ export default function AuditAndOutboxPage() {
         <button
           type="button"
           onClick={loadAll}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle"
+          className="rounded-xl border border-border bg-white px-4 py-2 font-mono text-xs font-semibold text-ink transition hover:bg-[#F5F7F5]"
         >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Refresh</span>
+          Refresh Ledger
         </button>
       </div>
 

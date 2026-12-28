@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Check, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
 import { FieldError } from '@/components/CraftPrimitives';
@@ -16,56 +15,56 @@ const DEMO_ACCOUNTS = [
     name: 'Amina Rahman',
     email: 'patient@carepulse.health',
     scope: 'Unified MPI · Live Queue #3 · Signed Reports',
-    badgeClass: 'bg-emerald-700 text-white',
-    tintClass: 'from-emerald-50/90 to-white border-emerald-200 hover:border-emerald-600',
+    accentClass: 'border-l-[#04392C]',
+    tagClass: 'text-[#04392C] bg-[#e6f4ef]',
   },
   {
     role: 'RECEPTIONIST',
     name: 'Maya Lin (DTN)',
     email: 'reception.downtown@carepulse.health',
     scope: 'Booking · Check-In · Recovery Queue · Payments',
-    badgeClass: 'bg-sky-700 text-white',
-    tintClass: 'from-sky-50/90 to-white border-sky-200 hover:border-sky-600',
+    accentClass: 'border-l-[#0e7490]',
+    tagClass: 'text-[#0e7490] bg-[#e6f6fa]',
   },
   {
     role: 'DOCTOR',
     name: 'Dr. Aris Thorne',
     email: 'doctor@carepulse.health',
     scope: 'Consult Queue · Lab Orders · Emergency Override',
-    badgeClass: 'bg-teal-800 text-white',
-    tintClass: 'from-teal-50/90 to-white border-teal-200 hover:border-teal-700',
+    accentClass: 'border-l-[#0f5b4f]',
+    tagClass: 'text-[#0f5b4f] bg-[#e7f5f2]',
   },
   {
     role: 'LAB_TECH',
     name: 'Nadia Okafor (DTN)',
     email: 'labtech@carepulse.health',
     scope: 'Sample Barcode · Bench Results (Cannot Sign Off)',
-    badgeClass: 'bg-cyan-700 text-white',
-    tintClass: 'from-cyan-50/90 to-white border-cyan-200 hover:border-cyan-600',
+    accentClass: 'border-l-[#0369a1]',
+    tagClass: 'text-[#0369a1] bg-[#e7f3fc]',
   },
   {
     role: 'PATHOLOGIST',
     name: 'Dr. Henrik Lindholm',
     email: 'pathologist@carepulse.health',
     scope: 'Four-Eyes Review · SHA-256 Sign-Off & Publish',
-    badgeClass: 'bg-indigo-700 text-white',
-    tintClass: 'from-indigo-50/80 to-white border-indigo-200 hover:border-indigo-600',
+    accentClass: 'border-l-[#4338ca]',
+    tagClass: 'text-[#4338ca] bg-[#eef0ff]',
   },
   {
     role: 'FINANCE_ADMIN',
     name: 'Priya Subramanian',
     email: 'finance@carepulse.health',
     scope: 'Discounts · Partial Payments · Audited Refunds',
-    badgeClass: 'bg-amber-700 text-white',
-    tintClass: 'from-amber-50/90 to-white border-amber-200 hover:border-amber-600',
+    accentClass: 'border-l-[#b45309]',
+    tagClass: 'text-[#b45309] bg-[#fef4e5]',
   },
   {
     role: 'SUPER_ADMIN',
     name: 'Evelyn Vance',
     email: 'admin@carepulse.health',
     scope: 'All 3 Branches · Analytics · Audit Diffs · Outbox',
-    badgeClass: 'bg-[#D94826] text-white',
-    tintClass: 'from-orange-50/90 to-white border-orange-200 hover:border-[#D94826]',
+    accentClass: 'border-l-[#D94826]',
+    tagClass: 'text-[#D94826] bg-[#fcece7]',
   },
 ];
 
@@ -115,33 +114,27 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#ecfeff]/60 via-white to-[#fff4ed]/60 px-4 py-10 lg:py-14">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-32 right-0 h-96 w-96 rounded-full bg-cyan-300/20 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 -left-24 h-96 w-96 rounded-full bg-orange-300/20 blur-3xl"
-      />
-
-      <div className="relative mx-auto max-w-6xl">
-        <div className="mb-8 flex items-center justify-between">
+    <div className="min-h-screen bg-[#F5F7F5] px-4 py-10 lg:py-14">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-8 flex items-center justify-between border-b border-border pb-5">
           <Link href="/" className="flex items-center gap-3">
             <CarePulse3DLogo size="sm" />
             <span className="font-display text-lg font-extrabold text-[#04392C]">CarePulse</span>
           </Link>
-          <Link href="/register" className="text-xs font-semibold text-[#0e7490] hover:underline">
+          <Link href="/register" className="text-xs font-semibold text-[#04392C] hover:underline">
             New Patient? Create Unified MPI Profile →
           </Link>
         </div>
 
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Standard Sign-In Card */}
-          <div className="rounded-3xl border border-border bg-white/95 p-7 shadow-md backdrop-blur-sm lg:col-span-5">
-            <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Sign in to CarePulse</h1>
+          <div className="rounded-2xl border border-border bg-white p-7 shadow-2xs lg:col-span-5">
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+              Identity &amp; Access
+            </div>
+            <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Sign in to CarePulse</h1>
             <p className="mt-2 max-w-[44ch] text-sm text-ink-muted">
-              Sign in with clinic credentials, or pick any color-coded role on the right to evaluate server-side RBAC.
+              Sign in with clinic credentials, or launch any seeded role on the right to evaluate server-side RBAC.
             </p>
 
             {error && <FieldError message={error.msg} fix={error.fix} />}
@@ -163,7 +156,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0e7490] focus:bg-white focus:ring-2 focus:ring-cyan-500/15"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3.5 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white focus:ring-2 focus:ring-[#04392C]/12"
                 />
               </div>
               <div>
@@ -176,36 +169,40 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0e7490] focus:bg-white focus:ring-2 focus:ring-cyan-500/15"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3.5 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white focus:ring-2 focus:ring-[#04392C]/12"
                 />
               </div>
               <MagneticWrap className="w-full">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D94826] to-[#ea580c] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#D94826] px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#b8381b] disabled:opacity-60"
                 >
                   <span>{submitting ? 'Signing In...' : 'Sign In to Workspace'}</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <span aria-hidden="true">→</span>
                 </button>
               </MagneticWrap>
             </form>
 
-            <div className="mt-6 rounded-2xl border border-cyan-700/15 bg-gradient-to-r from-[#ecfeff] to-[#e6f6f0] p-4 text-xs text-ink-muted">
-              <div className="flex items-center gap-1.5 font-semibold text-[#04392C]">
-                <ShieldCheck className="h-4 w-4 text-[#0e7490]" aria-hidden="true" />
-                <span>Seeded Demo Password</span>
+            <div className="mt-6 rounded-xl border border-border bg-[#F8FAF9] p-4 text-xs text-ink-muted">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                Seeded Demo Password (All 7 Roles)
               </div>
               <code className="mt-1 block font-mono text-sm font-bold text-[#04392C]">CarePulse@2026</code>
             </div>
           </div>
 
-          {/* Multi-Tonal 1-Click 7-Role Evaluator */}
-          <div className="rounded-3xl border border-border bg-white/95 p-7 shadow-md backdrop-blur-sm lg:col-span-7">
-            <h2 className="font-display text-xl font-bold text-ink">One-Click 7-Role Evaluator</h2>
-            <p className="mt-1 max-w-[54ch] text-xs text-ink-muted">
-              Authenticates against PostgreSQL with bcrypt + JWT tokens across Downtown, Northside, and Westgate.
-            </p>
+          {/* Architectural 1-Click 7-Role Evaluator */}
+          <div className="rounded-2xl border border-border bg-white p-7 shadow-2xs lg:col-span-7">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-4">
+              <div>
+                <h2 className="font-display text-xl font-bold text-ink">One-Click 7-Role Evaluator</h2>
+                <p className="mt-1 max-w-[54ch] text-xs text-ink-muted">
+                  Authenticates live against Supabase PostgreSQL with bcrypt + HS256 JWT tokens across all 3 branches.
+                </p>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">7 RBAC Scopes</span>
+            </div>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {DEMO_ACCOUNTS.map((acct) => {
@@ -222,22 +219,17 @@ export default function LoginPage() {
                       setPassword('CarePulse@2026');
                       handleLogin(acct.email, 'CarePulse@2026');
                     }}
-                    className={`group rounded-2xl border bg-gradient-to-br p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:opacity-60 ${acct.tintClass} ${
-                      selected ? 'ring-2 ring-[#04392C]/30 shadow-sm' : ''
+                    className={`group rounded-xl border border-border border-l-4 bg-white p-4 text-left transition-all duration-150 hover:border-[#04392C]/40 hover:bg-[#FAFBFB] hover:shadow-xs disabled:opacity-60 ${acct.accentClass} ${
+                      selected ? 'ring-1 ring-[#04392C]/35 bg-[#FAFBFB]' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold ${acct.badgeClass}`}
-                      >
-                        {selected && <Check className="h-3 w-3" aria-hidden="true" />}
+                      <span className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${acct.tagClass}`}>
                         {acct.role}
                       </span>
-                      {activeSubmittingEmail === acct.email ? (
-                        <span className="font-mono text-[10px] font-semibold text-[#D94826]">Signing in...</span>
-                      ) : (
-                        <ArrowRight className="h-3.5 w-3.5 text-ink-muted transition group-hover:translate-x-1 group-hover:text-[#04392C]" />
-                      )}
+                      <span className="font-mono text-[10px] font-semibold text-ink-muted transition group-hover:text-[#04392C]">
+                        {activeSubmittingEmail === acct.email ? 'Signing in...' : 'Launch →'}
+                      </span>
                     </div>
                     <div className="mt-2 font-display text-sm font-bold text-ink">{acct.name}</div>
                     <div className="font-mono text-[11px] text-[#0e7490]">{acct.email}</div>

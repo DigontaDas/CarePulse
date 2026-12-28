@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Barcode, FileCheck2, FlaskConical, Plus, Printer, ShieldCheck, XCircle } from 'lucide-react';
+import { Barcode, FlaskConical, Printer, ShieldCheck, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
@@ -283,9 +283,12 @@ export default function LabPipelinePage() {
 
   return (
     <div className="space-y-6">
-      <div className="no-print flex flex-wrap items-end justify-between gap-4">
+      <div className="no-print flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Diagnostic Lab &amp; Reports</h1>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+            Four-Eyes Clinical Laboratory
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Diagnostic Lab &amp; Reports</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
             Track sample barcodes through processing and Four-Eyes pathologist sign-off, then print signed results.
           </p>
@@ -295,10 +298,9 @@ export default function LabPipelinePage() {
           <button
             type="button"
             onClick={() => preserveAndOpen(() => setShowOrderModal(true))}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
+            className="rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#b8381b]"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Order Diagnostic Test</span>
+            + Order Diagnostic Test
           </button>
         )}
       </div>
@@ -419,20 +421,18 @@ export default function LabPipelinePage() {
                           setReviewTarget(order);
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-ok px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
+                      className="rounded-lg bg-emerald-ok px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
                     >
-                      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                      <span>Review &amp; Sign Off</span>
+                      Review &amp; Sign Off
                     </button>
                   )}
                   {order.status === 'APPROVED' && (
                     <button
                       type="button"
                       onClick={() => openSignedReport(order.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#04392C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+                      className="rounded-lg bg-[#04392C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
                     >
-                      <FileCheck2 className="h-4 w-4" aria-hidden="true" />
-                      <span>View / Print Signed Report</span>
+                      View / Print Signed Report
                     </button>
                   )}
                 </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CreditCard, Percent, Plus, RotateCcw, XCircle } from 'lucide-react';
+import { CreditCard, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest, createIdempotencyKey } from '@/lib/api';
 import type { Invoice, PatientRecord } from '@/lib/types';
@@ -218,9 +218,12 @@ export default function BillingLedgerPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Billing, Partial Payments &amp; Refunds</h1>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+            Transactional Revenue Ledger
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Billing, Partial Payments &amp; Refunds</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
             Row-locked integer-cent balances block overpayments and over-refunds while preserving every ledger entry.
           </p>
@@ -229,10 +232,9 @@ export default function BillingLedgerPage() {
           <button
             type="button"
             onClick={() => openModal(() => setShowCreateInvoice(true))}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
+            className="rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#b8381b]"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>New Invoice</span>
+            + New Invoice
           </button>
         )}
       </div>
@@ -251,27 +253,29 @@ export default function BillingLedgerPage() {
         </div>
       )}
 
-      {/* Financial Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-border bg-white p-5">
-          <div className="text-xs font-semibold text-ink-muted">Net Billed</div>
-          <div className="mt-2 font-display text-2xl font-bold tabular-nums text-ink">{formatCents(totals.billed)}</div>
+      {/* Unified Architectural Financial Strip */}
+      <div className="grid divide-y divide-border overflow-hidden rounded-2xl border border-border bg-white shadow-2xs sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+        <div className="border-t-2 border-t-[#04392C] p-5">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">01 · Net Billed</div>
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-ink">{formatCents(totals.billed)}</div>
         </div>
-        <div className="rounded-2xl border border-border bg-white p-5">
-          <div className="text-xs font-semibold text-ink-muted">Net Collected</div>
-          <div className="mt-2 font-display text-2xl font-bold tabular-nums text-emerald-ok">
+        <div className="border-t-2 border-t-emerald-ok p-5">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">02 · Net Collected</div>
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-emerald-ok">
             {formatCents(totals.collected - totals.refunded)}
           </div>
         </div>
-        <div className="rounded-2xl border border-border bg-white p-5">
-          <div className="text-xs font-semibold text-ink-muted">Refunds Issued</div>
-          <div className="mt-2 font-display text-2xl font-bold tabular-nums text-purple-800">
+        <div className="border-t-2 border-t-purple-700 p-5">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">03 · Refunds Issued</div>
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-purple-800">
             {formatCents(totals.refunded)}
           </div>
         </div>
-        <div className="rounded-2xl border border-border bg-white p-5">
-          <div className="text-xs font-semibold text-ink-muted">Outstanding Balance (AR)</div>
-          <div className="mt-2 font-display text-2xl font-bold tabular-nums text-crimson">
+        <div className="border-t-2 border-t-crimson p-5">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+            04 · Outstanding Balance (AR)
+          </div>
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-crimson">
             {formatCents(totals.outstanding)}
           </div>
         </div>
@@ -326,10 +330,9 @@ export default function BillingLedgerPage() {
                             setPayRef('');
                           })
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#04392C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+                        className="rounded-lg bg-[#04392C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
                       >
-                        <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Collect Payment</span>
+                        Collect Payment
                       </button>
                     )}
                     {isFinance && inv.status !== 'REFUNDED' && (
@@ -342,10 +345,9 @@ export default function BillingLedgerPage() {
                             setDiscReason(inv.discountReason ?? 'Authorized clinical waiver');
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle"
+                        className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7F5]"
                       >
-                        <Percent className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Discount</span>
+                        Apply Discount
                       </button>
                     )}
                     {isFinance && refundableCents > 0 && (
@@ -359,10 +361,9 @@ export default function BillingLedgerPage() {
                               setRefundReason('');
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-xl border border-crimson/35 bg-crimson-soft px-3 py-2 text-xs font-semibold text-crimson"
+                          className="rounded-lg border border-crimson/35 bg-crimson-soft px-3 py-2 text-xs font-semibold text-crimson"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Issue Refund</span>
+                          Issue Refund
                         </button>
                       </span>
                     )}

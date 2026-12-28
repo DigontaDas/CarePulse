@@ -3,13 +3,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Activity, Clock, Megaphone, MonitorPlay, Play, CheckCircle2, SkipForward, RotateCcw } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import type { LiveQueueEntry, LiveQueueGroup } from '@/lib/types';
 import { StatusBadge } from '@/components/StatusBadge';
-import { EmptyStateGuide, OdometerNumber } from '@/components/CraftPrimitives';
+import { EmptyStateGuide, OdometerNumber, SlidingTabs } from '@/components/CraftPrimitives';
 
 export default function LiveQueuePage() {
   const { user, branches } = useAuth();
@@ -77,47 +77,47 @@ export default function LiveQueuePage() {
   }
 
   const canControl = user && ['RECEPTIONIST', 'DOCTOR', 'SUPER_ADMIN'].includes(user.role);
+  const branchOptions = [
+    { id: '', label: 'All Branches' },
+    ...branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name.split(' ')[0]}` })),
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Live Clinical Queue</h1>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+            Real-Time Flow Controller
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Live Clinical Queue</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
-            Every status update pushes instantly to waiting-room TV screens and patients&apos; phones without a refresh.
+            Every status change streams instantly to waiting-room TV displays and patient mobile trackers with zero
+            refresh.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {user?.role === 'SUPER_ADMIN' || user?.role === 'PATIENT' ? (
-            <select
-              aria-label="Filter queue by branch"
+        <div className="flex flex-wrap items-center gap-3">
+          {(user?.role === 'SUPER_ADMIN' || user?.role === 'PATIENT') && branches.length > 0 && (
+            <SlidingTabs
+              options={branchOptions}
               value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              className="rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink"
-            >
-              <option value="">All Branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.code})
-                </option>
-              ))}
-            </select>
-          ) : null}
+              onChange={setBranchId}
+              ariaLabel="Filter live queue by branch"
+            />
+          )}
 
           <Link
             href="/queue-board"
             target="_blank"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#04392C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+            className="rounded-xl bg-[#04392C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#065f46]"
           >
-            <MonitorPlay className="h-4 w-4" aria-hidden="true" />
-            <span>Open TV Display</span>
+            Open TV Display ↗
           </Link>
         </div>
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-crimson/30 bg-crimson-soft px-4 py-3 text-sm font-medium text-crimson">
+        <div role="alert" className="rounded-xl border border-crimson/30 bg-crimson-soft px-4 py-3 text-sm font-medium text-crimson">
           {error}
         </div>
       )}
@@ -135,11 +135,11 @@ export default function LiveQueuePage() {
           {queues.map((q) => (
             <section
               key={`${q.branch.id}-${q.doctor.id}`}
-              className="overflow-hidden rounded-2xl border border-border bg-white shadow-xs"
+              className="overflow-hidden rounded-2xl border border-border bg-white shadow-2xs"
             >
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-[#04392C] px-6 py-4 text-white">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-[#03261d] px-6 py-4 text-white">
                 <div>
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-emerald-200">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-cyan-200">
                     {q.branch.name} ({q.branch.code}) · {q.doctor.roomNumber ?? 'Room 101'}
                   </div>
                   <h2 className="mt-0.5 font-display text-xl font-bold">
@@ -148,16 +148,16 @@ export default function LiveQueuePage() {
                 </div>
                 <div className="flex items-center gap-6">
                   <div className="text-right">
-                    <div className="font-mono text-[10px] uppercase text-emerald-200">Now Serving</div>
+                    <div className="font-mono text-[10px] uppercase text-emerald-200/80">Now Serving</div>
                     <OdometerNumber
                       value={q.nowServingToken}
                       prefix="#"
                       className="font-display text-3xl font-extrabold text-amber-300"
                     />
                   </div>
-                  <div className="text-right font-mono text-xs text-emerald-100">
-                    <div>{q.waitingCount} Waiting</div>
-                    <div className="text-emerald-200/80">Avg: {q.doctor.avgConsultMinutes}m</div>
+                  <div className="border-l border-white/15 pl-6 text-right font-mono text-xs text-emerald-100">
+                    <div className="font-semibold">{q.waitingCount} Waiting</div>
+                    <div className="text-emerald-200/75">Pace: {q.doctor.avgConsultMinutes}m avg</div>
                   </div>
                 </div>
               </div>
@@ -166,16 +166,16 @@ export default function LiveQueuePage() {
                 {q.entries.map((entry) => (
                   <div
                     key={entry.id}
-                    className={`flex flex-wrap items-center justify-between gap-4 px-6 py-4 ${
+                    className={`flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition ${
                       entry.status === 'IN_CONSULTATION'
-                        ? 'bg-teal-soft/50'
+                        ? 'border-l-4 border-l-[#04392C] bg-[#f2f9f6]'
                         : entry.status === 'CALLED'
-                        ? 'bg-amber-soft/70'
+                        ? 'border-l-4 border-l-[#D94826] bg-[#fdf6f2]'
                         : ''
                     }`}
                   >
                     <div className="flex items-center gap-4">
-                      <div className="flex h-12 w-14 items-center justify-center rounded-xl border border-border bg-surface-subtle font-display text-xl font-extrabold tabular-nums text-[#04392C]">
+                      <div className="flex h-12 w-14 items-center justify-center rounded-xl border border-border bg-[#F8FAF9] font-display text-xl font-extrabold tabular-nums text-[#04392C]">
                         #{entry.tokenNumber}
                       </div>
                       <div>
@@ -189,8 +189,7 @@ export default function LiveQueuePage() {
                         <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                           <span className="font-mono">{entry.bookingCode}</span>
                           {entry.patientsAhead !== null && entry.status === 'WAITING' && (
-                            <span className="inline-flex items-center gap-1 font-mono text-[#04392C]">
-                              <Clock className="h-3 w-3" aria-hidden="true" />
+                            <span className="font-mono text-[#04392C]">
                               {entry.patientsAhead} ahead · ~{entry.estimatedWaitMinutes}m ETA
                             </span>
                           )}
@@ -207,19 +206,17 @@ export default function LiveQueuePage() {
                               type="button"
                               disabled={busyId === entry.id}
                               onClick={() => transition(entry.id, 'CALLED')}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#D94826] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#b8381b]"
+                              className="rounded-lg bg-[#D94826] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#b8381b]"
                             >
-                              <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Call Next</span>
+                              Call Next
                             </button>
                             <button
                               type="button"
                               disabled={busyId === entry.id}
                               onClick={() => transition(entry.id, 'SKIPPED')}
-                              className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-ink-muted hover:bg-surface-subtle"
+                              className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-ink-muted hover:bg-[#F5F7F5] hover:text-ink"
                             >
-                              <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Skip</span>
+                              Skip
                             </button>
                           </>
                         )}
@@ -229,16 +226,15 @@ export default function LiveQueuePage() {
                               type="button"
                               disabled={busyId === entry.id}
                               onClick={() => transition(entry.id, 'IN_CONSULTATION')}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#04392C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+                              className="rounded-lg bg-[#04392C] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#065f46]"
                             >
-                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Start Consult</span>
+                              Start Consult
                             </button>
                             <button
                               type="button"
                               disabled={busyId === entry.id}
                               onClick={() => transition(entry.id, 'SKIPPED')}
-                              className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-ink-muted"
+                              className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-ink-muted hover:bg-[#F5F7F5]"
                             >
                               Skip
                             </button>
@@ -249,10 +245,9 @@ export default function LiveQueuePage() {
                             type="button"
                             disabled={busyId === entry.id}
                             onClick={() => setNotesModal(entry)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-ok px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
+                            className="rounded-lg bg-emerald-ok px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Complete Visit</span>
+                            Complete Visit
                           </button>
                         )}
                         {(entry.status === 'SKIPPED' || entry.status === 'NO_SHOW') && (
@@ -260,10 +255,9 @@ export default function LiveQueuePage() {
                             type="button"
                             disabled={busyId === entry.id}
                             onClick={() => transition(entry.id, 'WAITING')}
-                            className="inline-flex items-center gap-1 rounded-xl border border-[#04392C]/30 bg-teal-soft px-3.5 py-2 text-xs font-semibold text-[#04392C]"
+                            className="rounded-lg border border-[#04392C]/30 bg-teal-soft px-3.5 py-2 text-xs font-semibold text-[#04392C]"
                           >
-                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Re-Queue</span>
+                            Re-Queue
                           </button>
                         )}
                       </div>
@@ -292,7 +286,7 @@ export default function LiveQueuePage() {
               value={clinicalNotes}
               onChange={(e) => setClinicalNotes(e.target.value)}
               placeholder="Summarize diagnosis, prescriptions, or diagnostic tests ordered..."
-              className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 p-3 text-sm outline-none focus:border-[#04392C] focus:bg-white"
+              className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] p-3 text-sm outline-none focus:border-[#04392C] focus:bg-white"
             />
             <div className="mt-4 flex justify-end gap-2 border-t border-border pt-4">
               <button

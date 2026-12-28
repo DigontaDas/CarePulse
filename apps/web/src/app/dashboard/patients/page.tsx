@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Edit3, Plus, Search, ShieldAlert, Users } from 'lucide-react';
+import { AlertTriangle, Edit3, Search, ShieldAlert, Users } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import type { PatientRecord } from '@/lib/types';
@@ -197,9 +197,12 @@ export default function PatientsMpiPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Unified Patient Directory</h1>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+            Cross-Branch Master Patient Index
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Unified Patient Directory</h1>
           <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
             One global UHID shared across all branches. Concurrent edits are guarded by version checks (409 Conflict).
           </p>
@@ -214,10 +217,9 @@ export default function PatientsMpiPage() {
                 setShowCreate(true);
               })
             }
-            className="inline-flex items-center gap-2 rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b8381b]"
+            className="rounded-xl bg-[#D94826] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#b8381b]"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Register MPI Patient</span>
+            + Register MPI Patient
           </button>
         )}
       </div>

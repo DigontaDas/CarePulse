@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { AlertOctagon, Stethoscope } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, apiRequest } from '@/lib/api';
 import type { Doctor } from '@/lib/types';
@@ -11,13 +10,24 @@ import {
   DisabledActionHint,
   FieldError,
   HoldToConfirmButton,
+  SlidingTabs,
 } from '@/components/CraftPrimitives';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function doctorMonogram(name: string): string {
+  const cleaned = name.replace(/^Dr\.\s*/i, '').trim();
+  return cleaned
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
 export default function DoctorsPage() {
   const { user, branches } = useAuth();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
   const [overrideDoctorId, setOverrideDoctorId] = useState('');
   const [overrideBranchId, setOverrideBranchId] = useState('');
   const [overrideDate, setOverrideDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -46,6 +56,21 @@ export default function DoctorsPage() {
   useEffect(() => {
     loadDoctors().catch(() => {});
   }, [loadDoctors]);
+
+  const specialties = useMemo(() => {
+    const unique = Array.from(new Set(doctors.map((d) => d.specialty))).sort();
+    return [
+      { id: 'ALL', label: 'All Specialties', count: doctors.length },
+      ...unique.map((sp) => ({
+        id: sp,
+        label: sp,
+        count: doctors.filter((d) => d.specialty === sp).length,
+      })),
+    ];
+  }, [doctors]);
+
+  const filteredDoctors =
+    specialtyFilter === 'ALL' ? doctors : doctors.filter((d) => d.specialty === specialtyFilter);
 
   const invalidWindow = endHour <= startHour;
   const invalidReason = reason.trim().length < 3;
@@ -90,21 +115,24 @@ export default function DoctorsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-extrabold text-[#04392C]">Doctors &amp; Schedule Overrides</h1>
+      <div className="border-b border-border pb-5">
+        <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+          Clinical Roster &amp; Availability
+        </div>
+        <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Doctors &amp; Schedule Overrides</h1>
         <p className="mt-1 max-w-[60ch] text-sm text-ink-muted">
-          View multi-branch clinic schedules or declare an emergency leave that flags impacted bookings and notifies
-          patients automatically.
+          Inspect multi-branch consultation sessions or trigger an atomic emergency leave cascade that flags impacted
+          bookings and notifies patients automatically.
         </p>
       </div>
 
       {canTriggerOverride && (
-        <section className="rounded-2xl border border-crimson/25 bg-white p-6 shadow-xs">
-          <div className="flex items-center gap-2 font-display text-lg font-bold text-crimson">
-            <AlertOctagon className="h-5 w-5" aria-hidden="true" />
-            <span>Declare Emergency Leave Override</span>
+        <section className="rounded-2xl border border-crimson/20 border-l-4 border-l-crimson bg-white p-6 shadow-2xs">
+          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-crimson">
+            Atomic Schedule Cascade
           </div>
-          <p className="mt-1 max-w-[62ch] text-xs text-ink-muted">
+          <h2 className="mt-1 font-display text-lg font-bold text-ink">Declare Emergency Leave Override</h2>
+          <p className="mt-1 max-w-[64ch] text-xs text-ink-muted">
             Blocks new bookings during the selected time window, moves overlapping visits to{' '}
             <code className="font-mono">RESCHEDULE_REQUIRED</code>, and queues SMS/in-app alerts in one transaction.
           </p>
@@ -143,7 +171,7 @@ export default function DoctorsPage() {
                 value={overrideDoctorId}
                 onChange={(e) => setOverrideDoctorId(e.target.value)}
                 disabled={user?.role === 'DOCTOR'}
-                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3 py-2 text-sm"
               >
                 {doctors.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -161,7 +189,7 @@ export default function DoctorsPage() {
                 id="ov-branch"
                 value={overrideBranchId}
                 onChange={(e) => setOverrideBranchId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3 py-2 text-sm"
               >
                 <option value="">All Branches</option>
                 {branches.map((b) => (
@@ -181,7 +209,7 @@ export default function DoctorsPage() {
                 type="date"
                 value={overrideDate}
                 onChange={(e) => setOverrideDate(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3 py-2 text-sm"
               />
             </div>
 
@@ -194,7 +222,7 @@ export default function DoctorsPage() {
                 type="time"
                 value={startHour}
                 onChange={(e) => setStartHour(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3 py-2 text-sm"
               />
             </div>
 
@@ -207,7 +235,7 @@ export default function DoctorsPage() {
                 type="time"
                 value={endHour}
                 onChange={(e) => setEndHour(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3 py-2 text-sm"
               />
             </div>
 
@@ -221,7 +249,7 @@ export default function DoctorsPage() {
                 minLength={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3 py-2 text-sm"
               />
               {invalidWindow && (
                 <FieldError
@@ -254,9 +282,19 @@ export default function DoctorsPage() {
         </section>
       )}
 
-      {/* Doctor Directory Cards */}
+      {/* Specialty Filter */}
+      {specialties.length > 2 && (
+        <SlidingTabs
+          options={specialties}
+          value={specialtyFilter}
+          onChange={setSpecialtyFilter}
+          ariaLabel="Filter doctors by clinical specialty"
+        />
+      )}
+
+      {/* Typographic Doctor Roster Cards (Monogram Clinical Badges — Zero Generic Icons) */}
       <div className="grid gap-5 lg:grid-cols-2">
-        {doctors.map((d) => {
+        {filteredDoctors.map((d) => {
           const branchSummary = Array.from(
             new Map(
               d.schedules.map((s) => [
@@ -275,34 +313,36 @@ export default function DoctorsPage() {
           );
 
           return (
-            <div key={d.id} className="rounded-2xl border border-border bg-white p-6 shadow-xs">
+            <div key={d.id} className="rounded-2xl border border-border bg-white p-6 shadow-2xs">
               <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-[#04392C]">
-                    <Stethoscope className="h-5 w-5" aria-hidden="true" />
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#04392C]/15 bg-[#03261d] font-mono text-xs font-bold text-cyan-200">
+                    {doctorMonogram(d.user.fullName)}
                   </div>
                   <div>
                     <h2 className="font-display text-lg font-bold text-ink">{d.user.fullName}</h2>
-                    <div className="text-xs font-semibold text-[#04392C]">{d.specialty}</div>
+                    <div className="text-xs font-semibold text-[#0e7490]">{d.specialty}</div>
                     <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
                       {d.qualifications} · {d.licenseNumber}
                     </div>
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="font-mono text-sm font-bold text-ink">{formatCents(d.consultationFeeCents)}</div>
-                  <div className="font-mono text-[11px] text-ink-muted">{d.avgConsultMinutes}m avg</div>
+                  <div className="font-mono text-base font-bold tabular-nums text-[#04392C]">
+                    {formatCents(d.consultationFeeCents)}
+                  </div>
+                  <div className="font-mono text-[11px] text-ink-muted">{d.avgConsultMinutes}m avg pace</div>
                 </div>
               </div>
 
               {d.bio && <p className="mt-3 max-w-[56ch] text-xs leading-relaxed text-ink-muted">{d.bio}</p>}
 
-              <div className="mt-4 space-y-2 border-t border-border pt-3">
+              <div className="mt-4 space-y-2 border-t border-border pt-3.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">Clinic Sessions</div>
                 {branchSummary.map((s, idx) => (
                   <div
                     key={idx}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-subtle/60 px-3 py-2 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F8F7] px-3 py-2 text-xs"
                   >
                     <span className="font-semibold text-ink">
                       {s.branchName} ({s.branchCode})
@@ -320,7 +360,7 @@ export default function DoctorsPage() {
                   {d.overrides.map((ov) => (
                     <div
                       key={ov.id}
-                      className="rounded-xl border border-crimson/20 bg-crimson-soft px-3 py-2 text-xs text-crimson"
+                      className="rounded-lg border border-crimson/20 bg-crimson-soft px-3 py-2 text-xs text-crimson"
                     >
                       <span className="font-semibold">{ov.reason}</span> · {formatUtcDateTime(ov.startAt)} →{' '}
                       {formatUtcDateTime(ov.endAt)} ({ov.affectedCount} affected)
