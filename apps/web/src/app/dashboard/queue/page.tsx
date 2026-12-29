@@ -89,7 +89,13 @@ export default function LiveQueuePage() {
     s.on('queue:called', onUpdate);
     if (s.connected) join();
 
+    // Resilient serverless/offline fallback: poll every 10s when WebSocket is not connected
+    const pollId = window.setInterval(() => {
+      if (!s.connected) loadQueues().catch(() => {});
+    }, 10000);
+
     return () => {
+      window.clearInterval(pollId);
       s.off('connect', join);
       s.off('queue:updated', onUpdate);
       s.off('queue:called', onUpdate);

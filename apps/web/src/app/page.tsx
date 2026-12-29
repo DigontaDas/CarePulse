@@ -216,19 +216,78 @@ export default function LandingPage() {
             </div>
           </ScrollReveal>
 
-          <div className="mt-12 grid gap-10 lg:grid-cols-12">
+          <div className="mt-10 grid gap-4 md:grid-cols-3">
+            {[
+              {
+                code: 'EXEC-FULL',
+                title: 'Executive Full-Body Panel',
+                detail: 'CBC + Lipid + HbA1c + LFT + TSH (5 panels · Save 15%)',
+                price: '$201',
+                was: '$237',
+              },
+              {
+                code: 'CARDIO-MET',
+                title: 'Cardiac & Metabolic Bundle',
+                detail: 'CBC + Comprehensive Lipid + HbA1c (3 panels · Save 10%)',
+                price: '$122',
+                was: '$135',
+              },
+              {
+                code: 'THYROID-DM',
+                title: 'Thyroid & Diabetes Bundle',
+                detail: 'TSH + Hemoglobin A1c screening (2 panels · Save 10%)',
+                price: '$78',
+                was: '$87',
+              },
+            ].map((bundle) => (
+              <div
+                key={bundle.code}
+                className="flex flex-col justify-between rounded-2xl border border-white/15 bg-white/8 p-5 backdrop-blur-xs"
+              >
+                <div>
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                    Preventive Bundle
+                  </div>
+                  <h3 className="mt-1 font-display text-lg font-bold text-white">{bundle.title}</h3>
+                  <p className="mt-1 text-xs text-emerald-100/80">{bundle.detail}</p>
+                </div>
+                <div className="mt-4 flex items-center justify-between border-t border-white/15 pt-3">
+                  <div className="font-mono">
+                    <span className="mr-1.5 text-xs text-emerald-200/60 line-through">{bundle.was}</span>
+                    <span className="text-xl font-extrabold text-white">{bundle.price}</span>
+                  </div>
+                  <Link
+                    href={`/login?next=${encodeURIComponent(`/dashboard/store?package=${bundle.code}`)}`}
+                    className="rounded-lg bg-[#E5482B] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#c83b21]"
+                  >
+                    Buy Bundle →
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-10 grid gap-10 lg:grid-cols-12">
             <ScrollReveal className="rounded-3xl border border-white/15 bg-white/6 p-7 backdrop-blur-xs lg:col-span-6">
               <h3 className="font-display text-xl font-bold text-amber-300">Specialist Consultations</h3>
               <div className="mt-4 divide-y divide-white/15 border-t border-white/15">
                 {CONSULTATION_FEES.map((c) => (
-                  <div key={c.name} className="flex items-center justify-between gap-4 py-4">
+                  <div key={c.name} className="flex flex-wrap items-center justify-between gap-3 py-4">
                     <div>
                       <div className="font-semibold text-white">{c.name}</div>
                       <div className="text-xs text-emerald-100/75">
                         {c.branch} · {c.duration} slot
                       </div>
                     </div>
-                    <div className="font-mono text-xl font-bold tabular-nums text-white">{c.price}</div>
+                    <div className="flex items-center gap-3">
+                      <div className="font-mono text-xl font-bold tabular-nums text-white">{c.price}</div>
+                      <Link
+                        href="/login?next=%2Fdashboard%2Fappointments"
+                        className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white hover:text-[#04392C]"
+                      >
+                        Book →
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -241,14 +300,22 @@ export default function LandingPage() {
               <h3 className="font-display text-xl font-bold text-cyan-300">Diagnostic Laboratory Panels</h3>
               <div className="mt-4 divide-y divide-white/15 border-t border-white/15">
                 {LAB_PRICES.map((t) => (
-                  <div key={t.code} className="flex items-center justify-between gap-4 py-4">
+                  <div key={t.code} className="flex flex-wrap items-center justify-between gap-3 py-4">
                     <div>
                       <div className="font-semibold text-white">
                         {t.name} <span className="ml-1 font-mono text-xs text-cyan-200">({t.code})</span>
                       </div>
                       <div className="text-xs text-emerald-100/75">Typical report turnaround: {t.turnaround}</div>
                     </div>
-                    <div className="font-mono text-xl font-bold tabular-nums text-white">{t.price}</div>
+                    <div className="flex items-center gap-3">
+                      <div className="font-mono text-xl font-bold tabular-nums text-white">{t.price}</div>
+                      <Link
+                        href={`/login?next=${encodeURIComponent(`/dashboard/store?test=${t.code}`)}`}
+                        className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#04392C] transition hover:bg-cyan-50"
+                      >
+                        Buy Now
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>

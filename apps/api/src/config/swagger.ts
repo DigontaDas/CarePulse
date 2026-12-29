@@ -83,6 +83,8 @@ export const swaggerSpec = {
     },
     '/auth/me': {
       get: { tags: ['Auth'], summary: 'Fetch authenticated user profile with branch/patient/doctor context', responses: { 200: { description: 'User profile' } } },
+      patch: { tags: ['Auth'], summary: 'Update own profile name or contact phone', responses: { 200: { description: 'Updated profile' } } },
+      delete: { tags: ['Auth'], summary: 'Two-step confirmed profile deletion (password + "DELETE MY ACCOUNT" phrase, PII anonymization, slot release, last-admin protection)', responses: { 200: { description: 'Account deleted & anonymized' }, 400: { description: 'Confirmation mismatch or sole Super Admin protected' }, 401: { description: 'Invalid password' } } },
     },
     '/branches': {
       get: { tags: ['Branches'], security: [], summary: 'List active healthcare branches', responses: { 200: { description: 'Branch list' } } },
@@ -167,6 +169,15 @@ export const swaggerSpec = {
     },
     '/lab/orders/{id}/report': {
       get: { tags: ['Diagnostic Lab'], summary: 'Fetch signed diagnostic clinical report (IDOR + publication gated)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Signed report' }, 403: { description: 'Unpublished or unauthorized' } } },
+    },
+    '/billing/packages': {
+      get: { tags: ['Billing Ledger'], security: [], summary: 'List diagnostic panels and curated preventive health packages with server-computed bundle savings', responses: { 200: { description: 'Packages and test catalog' } } },
+    },
+    '/billing/self-checkout': {
+      post: { tags: ['Billing Ledger'], summary: 'Transactional self-service checkout creating lab orders, invoice, optional instant payment, and email receipt', parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Order & receipt created' } } },
+    },
+    '/billing/invoices/{id}/self-pay': {
+      post: { tags: ['Billing Ledger'], summary: 'Patient online self-payment on their own unpaid invoice (IDOR-safe, row-locked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Payment posted' }, 403: { description: 'IDOR blocked' } } },
     },
     '/billing/invoices': {
       get: { tags: ['Billing Ledger'], summary: 'List invoices with line items and payment/refund ledger', responses: { 200: { description: 'Invoices' } } },

@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
-import { FieldError } from '@/components/CraftPrimitives';
+import { AnimatedCheckmark, FieldError } from '@/components/CraftPrimitives';
 import { CarePulse3DLogo } from '@/components/CarePulse3DLogo';
 import { MagneticWrap } from '@/components/MotionPrimitives';
 
@@ -14,7 +14,7 @@ const DEMO_ACCOUNTS = [
     role: 'PATIENT',
     name: 'Amina Rahman',
     email: 'patient@carepulse.health',
-    scope: 'Unified MPI · Live Queue #3 · Signed Reports',
+    scope: 'Unified MPI · Store Checkout · Live Queue #3 · Reports',
     accentClass: 'border-l-[#04392C]',
     tagClass: 'text-[#04392C] bg-[#e6f4ef]',
   },
@@ -62,15 +62,26 @@ const DEMO_ACCOUNTS = [
     role: 'SUPER_ADMIN',
     name: 'Evelyn Vance',
     email: 'admin@carepulse.health',
-    scope: 'All 3 Branches · Analytics · Audit Diffs · Outbox',
-    accentClass: 'border-l-[#D94826]',
-    tagClass: 'text-[#D94826] bg-[#fcece7]',
+    scope: 'All 3 Branches · Analytics · Audit Diffs · Email Outbox',
+    accentClass: 'border-l-[#E5482B]',
+    tagClass: 'text-[#E5482B] bg-[#fcece7]',
   },
 ];
 
-export default function LoginPage() {
+function sanitizeRedirectPath(raw: string | null): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('://')) {
+    return '/dashboard';
+  }
+  return raw;
+}
+
+function LoginContent() {
   const { login } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = sanitizeRedirectPath(searchParams.get('next'));
+  const accountDeleted = searchParams.get('deleted') === '1';
+
   const [email, setEmail] = useState('admin@carepulse.health');
   const [password, setPassword] = useState('CarePulse@2026');
   const [selectedRoleEmail, setSelectedRoleEmail] = useState('admin@carepulse.health');
@@ -84,7 +95,7 @@ export default function LoginPage() {
     setActiveSubmittingEmail(targetEmail);
     try {
       await login(targetEmail, targetPassword);
-      router.push('/dashboard');
+      router.push(nextPath);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError({
@@ -103,8 +114,8 @@ export default function LoginPage() {
         });
       } else {
         setError({
-          msg: 'Unable to reach the CarePulse API server on port 4000.',
-          fix: 'Start the API server with npm run dev:api and retry.',
+          msg: 'Unable to reach the CarePulse API server.',
+          fix: 'Verify the API server is running and NEXT_PUBLIC_API_URL is configured correctly.',
         });
       }
     } finally {
@@ -114,17 +125,47 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F7F5] px-4 py-10 lg:py-14">
+    <div className="min-h-screen bg-[#F7F6F2] px-4 py-8 lg:py-12">
       <div className="mx-auto max-w-6xl">
-        <div className="mb-8 flex items-center justify-between border-b border-border pb-5">
-          <Link href="/" className="flex items-center gap-3">
-            <CarePulse3DLogo size="sm" />
-            <span className="font-display text-lg font-extrabold text-[#04392C]">CarePulse</span>
-          </Link>
-          <Link href="/register" className="text-xs font-semibold text-[#04392C] hover:underline">
+        {/* Top Bar with Explicit Back to Home Navigation */}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink shadow-2xs transition hover:border-slate-400 hover:bg-surface-subtle"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Back to Home</span>
+            </Link>
+            <Link href="/" className="hidden items-center gap-2.5 sm:flex">
+              <CarePulse3DLogo size="sm" />
+              <span className="font-display text-lg font-extrabold text-ink">CarePulse</span>
+            </Link>
+          </div>
+          <Link href="/register" className="text-xs font-semibold text-[#0e7490] hover:underline">
             New Patient? Create Unified MPI Profile →
           </Link>
         </div>
+
+        {accountDeleted && (
+          <div
+            role="status"
+            className="mb-6 flex items-center gap-2.5 rounded-2xl border border-emerald-ok/30 bg-emerald-soft px-4 py-3 text-sm font-medium text-emerald-ok"
+          >
+            <AnimatedCheckmark />
+            <span>
+              Your CarePulse profile has been permanently deactivated and personal PII anonymized. Future appointments
+              were released cleanly.
+            </span>
+          </div>
+        )}
+
+        {nextPath !== '/dashboard' && (
+          <div className="mb-6 rounded-2xl border border-sky-500/25 bg-cyan-soft px-4 py-3 text-xs font-medium text-[#0e7490]">
+            Sign in (or pick <strong>PATIENT · Amina Rahman</strong> on the right) to continue directly to{' '}
+            <code className="font-mono font-bold">{nextPath}</code>.
+          </div>
+        )}
 
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Standard Sign-In Card */}
@@ -132,7 +173,7 @@ export default function LoginPage() {
             <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
               Identity &amp; Access
             </div>
-            <h1 className="mt-1 font-display text-3xl font-extrabold text-[#04392C]">Sign in to CarePulse</h1>
+            <h1 className="mt-1 font-display text-3xl font-extrabold text-ink">Sign in to CarePulse</h1>
             <p className="mt-2 max-w-[44ch] text-sm text-ink-muted">
               Sign in with clinic credentials, or launch any seeded role on the right to evaluate server-side RBAC.
             </p>
@@ -156,7 +197,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3.5 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white focus:ring-2 focus:ring-[#04392C]/12"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0F172A] focus:bg-white focus:ring-2 focus:ring-slate-900/10"
                 />
               </div>
               <div>
@@ -169,14 +210,14 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-[#F8FAF9] px-3.5 py-2.5 text-sm outline-none focus:border-[#04392C] focus:bg-white focus:ring-2 focus:ring-[#04392C]/12"
+                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0F172A] focus:bg-white focus:ring-2 focus:ring-slate-900/10"
                 />
               </div>
               <MagneticWrap className="w-full">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#D94826] px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#b8381b] disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E5482B] px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#c83b21] disabled:opacity-60"
                 >
                   <span>{submitting ? 'Signing In...' : 'Sign In to Workspace'}</span>
                   <span aria-hidden="true">→</span>
@@ -184,11 +225,11 @@ export default function LoginPage() {
               </MagneticWrap>
             </form>
 
-            <div className="mt-6 rounded-xl border border-border bg-[#F8FAF9] p-4 text-xs text-ink-muted">
+            <div className="mt-6 rounded-xl border border-border bg-surface-subtle/60 p-4 text-xs text-ink-muted">
               <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                 Seeded Demo Password (All 7 Roles)
               </div>
-              <code className="mt-1 block font-mono text-sm font-bold text-[#04392C]">CarePulse@2026</code>
+              <code className="mt-1 block font-mono text-sm font-bold text-ink">CarePulse@2026</code>
             </div>
           </div>
 
@@ -219,15 +260,15 @@ export default function LoginPage() {
                       setPassword('CarePulse@2026');
                       handleLogin(acct.email, 'CarePulse@2026');
                     }}
-                    className={`group rounded-xl border border-border border-l-4 bg-white p-4 text-left transition-all duration-150 hover:border-[#04392C]/40 hover:bg-[#FAFBFB] hover:shadow-xs disabled:opacity-60 ${acct.accentClass} ${
-                      selected ? 'ring-1 ring-[#04392C]/35 bg-[#FAFBFB]' : ''
+                    className={`group rounded-xl border border-border border-l-4 bg-white p-4 text-left transition-all duration-150 hover:border-slate-400 hover:bg-surface-subtle/40 hover:shadow-xs disabled:opacity-60 ${acct.accentClass} ${
+                      selected ? 'bg-surface-subtle/40 ring-1 ring-slate-900/25' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${acct.tagClass}`}>
                         {acct.role}
                       </span>
-                      <span className="font-mono text-[10px] font-semibold text-ink-muted transition group-hover:text-[#04392C]">
+                      <span className="font-mono text-[10px] font-semibold text-ink-muted transition group-hover:text-ink">
                         {activeSubmittingEmail === acct.email ? 'Signing in...' : 'Launch →'}
                       </span>
                     </div>
@@ -242,5 +283,13 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F7F6F2]" />}>
+      <LoginContent />
+    </Suspense>
   );
 }
