@@ -4,7 +4,7 @@
 [![Security Hygiene](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/security.yml/badge.svg)](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/security.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-04392C?style=flat-square)
 ![Express + Prisma](https://img.shields.io/badge/Express%20%2B%20Prisma-PostgreSQL%2017-0E7490?style=flat-square)
-![Tests](https://img.shields.io/badge/Vitest-8%20Suites%20%7C%2014%20Passed-16A34A?style=flat-square)
+![Tests](https://img.shields.io/badge/Vitest-9%20Suites%20%7C%2016%20Passed-16A34A?style=flat-square)
 
 **CarePulse** is a full-stack, transaction-safe multi-branch healthcare and diagnostic center operations platform built to eliminate double-booked appointments, waiting-room chaos, untracked diagnostic samples, manual accounting errors, silent concurrent record overwrites, and fragmented cross-branch patient data.
 
@@ -123,6 +123,7 @@ npm test
 6. **`tests/emergency.override-cascade.test.ts`** — Verifies atomic emergency leave cascade: flags overlapping bookings `RESCHEDULE_REQUIRED`, writes `SCHEDULE_OVERRIDE_ALERT` outbox notifications, logs `OVERRIDE_CASCADE` audit entry, and blocks new bookings inside the window (`409 DOCTOR_UNAVAILABLE_OVERRIDE`).
 7. **`tests/security.rbac-audit.test.ts`** — Verifies OWASP security controls: unauthenticated blocks (`401`), strict Helmet CSP & `Cache-Control: no-store` PHI headers, public doctor PII redaction, cross-branch isolation (`403 CROSS_BRANCH_DENIED`), least-privilege role partitioning across billing & clinical lab endpoints, and patient privilege escalation blocks (`403`).
 8. **`tests/notifications.email-outbox.test.ts`** — Verifies branded clinical HTML email rendering, strict XSS escaping, Transactional Outbox email dispatch (`PENDING → SENT` with `Message-ID` & `htmlPreview`), transport status inspection, and open-relay protection (`403` for non-admin external recipients).
+9. **`tests/commerce-and-profile.test.ts`** — Verifies server-authoritative preventive bundle checkout (`10%–15%` savings, `LabOrder` creation, `PAID` invoice, `Idempotency-Key` replay), patient invoice self-pay IDOR protection (`403 IDOR_BLOCKED`), two-step verified profile deletion (`DELETE MY ACCOUNT` phrase + password verification + PII anonymization + slot release), and sole Super Admin lockout protection (`400 LAST_ADMIN_PROTECTED`).
 
 ### Email Notifications Configuration (Optional Live Delivery)
 Out of the box, CarePulse dispatches clinical emails through the **Transactional Outbox** using a built-in **Nodemailer RFC-2822 Sandbox Preview** (viewable right inside the **Inbox → Preview Email** or **Audit & Email Outbox** panel). To deliver live emails to real inboxes, add either of these to `apps/api/.env` (or Render environment variables):

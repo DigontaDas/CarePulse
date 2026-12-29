@@ -4,7 +4,7 @@ import type { Gender } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { signAccessToken, type AuthUser } from '../../middleware/auth.js';
-import { ConflictError, UnauthorizedError } from '../../utils/errors.js';
+import { BadRequestError, ConflictError, UnauthorizedError } from '../../utils/errors.js';
 import { generateUhid, normalizePhone, sha256Hex } from '../../utils/codes.js';
 import { writeAuditLog } from '../audit/audit.service.js';
 
@@ -261,4 +261,178 @@ export async function getFullUserProfile(userId: string) {
   });
   if (!user) throw new UnauthorizedError();
   return user;
+}
+
+export async function updateMyProfile(
+  userId: string,
+  input: { fullName?: string; phone?: string },
+  meta: { requestId?: string; ipAddress?: string }
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { patientProfile: true },
+  });
+  if (!user || !user.isActive) throw new UnauthorizedError();
+
+  const nextName = input.fullName?.trim() || user.fullName;
+  const nextPhone = input.phone?.trim() ? normalizePhone(input.phone) : user.phone;
+
+  if (nextPhone && nextPhone !== user.phone) {
+    const duplicate = await prisma.patientProfile.findFirst({
+      where: { phone: nextPhone, id: { not: user.patientProfile?.id } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictError('This phone number is already linked to another patient record.', { field: 'phone' });
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: { fullName: nextName, phone: nextPhone },
+    });
+    if (user.patientProfile) {
+      await tx.patientProfile.update({
+        where: { id: user.patientProfile.id },
+        data: {
+          fullName: nextName,
+          ...(nextPhone ? { phone: nextPhone } : {}),
+          version: { increment: 1 },
+        },
+      });
+    }
+    await writeAuditLog(tx, {
+      actorId: userId,
+      actorRole: user.role,
+      branchId: user.branchId,
+      entityType: 'User',
+      entityId: userId,
+      action: 'PROFILE_UPDATE',
+      beforeState: { fullName: user.fullName, phone: user.phone },
+      afterState: { fullName: nextName, phone: nextPhone },
+      requestId: meta.requestId,
+      ipAddress: meta.ipAddress,
+    });
+  });
+
+  return getFullUserProfile(userId);
+}
+
+/**
+ * Two-Step Verified Account Deletion (GDPR Right to Erasure + Medical/Financial Audit Retention):
+ * - Verifies current password + exact confirmation phrase ("DELETE MY ACCOUNT")
+ * - Protects against deleting the sole remaining active SUPER_ADMIN
+ * - Cancels future CONFIRMED appointments (releasing doctor slots via partial unique index)
+ * - Revokes all active refresh tokens immediately
+ * - Anonymizes personal PII while preserving non-repudiable medical/financial ledger foreign keys
+ */
+export async function deleteMyAccount(
+  userId: string,
+  input: { password: string; confirmationPhrase: string; reason?: string },
+  meta: { requestId?: string; ipAddress?: string }
+) {
+  if (input.confirmationPhrase !== 'DELETE MY ACCOUNT') {
+    throw new BadRequestError(
+      'Confirmation phrase must exactly match "DELETE MY ACCOUNT".',
+      undefined,
+      'CONFIRMATION_PHRASE_MISMATCH'
+    );
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { patientProfile: true },
+  });
+  if (!user || !user.isActive) {
+    throw new UnauthorizedError('Account not found or already deleted.');
+  }
+
+  const passwordValid = await bcrypt.compare(input.password, user.passwordHash);
+  if (!passwordValid) {
+    throw new UnauthorizedError('Current password is incorrect. Account deletion aborted.', 'INVALID_PASSWORD');
+  }
+
+  if (user.role === 'SUPER_ADMIN') {
+    const activeSuperAdmins = await prisma.user.count({
+      where: { role: 'SUPER_ADMIN', isActive: true },
+    });
+    if (activeSuperAdmins <= 1) {
+      throw new BadRequestError(
+        'Cannot delete the sole active Super Admin account. Assign another Super Admin first.',
+        undefined,
+        'LAST_ADMIN_PROTECTED'
+      );
+    }
+  }
+
+  const anonymizedEmail = `deleted-${user.id}@anonymized.carepulse.invalid`;
+  const anonymizedPhone = `DEL-${user.id.slice(0, 12)}`;
+
+  const result = await prisma.$transaction(async (tx) => {
+    let cancelledAppointmentsCount = 0;
+
+    if (user.patientProfile) {
+      const cancelRes = await tx.appointment.updateMany({
+        where: {
+          patientId: user.patientProfile.id,
+          status: { in: ['CONFIRMED', 'RESCHEDULE_REQUIRED'] },
+        },
+        data: {
+          status: 'CANCELLED',
+          cancellationReason: 'Patient deleted portal account',
+          version: { increment: 1 },
+        },
+      });
+      cancelledAppointmentsCount = cancelRes.count;
+
+      await tx.patientProfile.update({
+        where: { id: user.patientProfile.id },
+        data: {
+          fullName: 'Deleted Patient',
+          email: null,
+          phone: anonymizedPhone,
+          nationalId: null,
+          address: null,
+          emergencyContact: null,
+          allergies: null,
+          version: { increment: 1 },
+        },
+      });
+    }
+
+    await tx.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        isActive: false,
+        fullName: 'Deleted User',
+        email: anonymizedEmail,
+        phone: null,
+        passwordHash: 'DELETED_ACCOUNT',
+      },
+    });
+
+    await writeAuditLog(tx, {
+      actorId: user.id,
+      actorRole: user.role,
+      branchId: user.branchId ?? user.patientProfile?.registeredBranchId ?? null,
+      entityType: 'User',
+      entityId: user.id,
+      action: 'ACCOUNT_DELETED',
+      beforeState: { role: user.role, isActive: true },
+      afterState: { isActive: false, piiAnonymized: true, cancelledAppointmentsCount },
+      reason: input.reason?.trim() || 'User-initiated two-step profile deletion',
+      requestId: meta.requestId,
+      ipAddress: meta.ipAddress,
+    });
+
+    return { deleted: true, cancelledAppointmentsCount };
+  });
+
+  return result;
 }

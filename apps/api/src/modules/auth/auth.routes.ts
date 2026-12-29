@@ -7,11 +7,13 @@ import { asyncHandler } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
 import { UnauthorizedError } from '../../utils/errors.js';
 import {
+  deleteMyAccount,
   getFullUserProfile,
   loginWithEmailPassword,
   registerPatientSelfService,
   revokeRefreshToken,
   rotateRefreshToken,
+  updateMyProfile,
 } from './auth.service.js';
 
 export const authRouter = Router();
@@ -148,11 +150,53 @@ authRouter.post(
   })
 );
 
+const updateProfileSchema = z.object({
+  fullName: z.string().min(2).max(120).optional(),
+  phone: z.string().min(7).max(24).optional(),
+});
+
+const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Current password is required'),
+  confirmationPhrase: z.string().min(1, 'Confirmation phrase is required'),
+  reason: z.string().max(300).optional(),
+});
+
 authRouter.get(
   '/me',
   requireAuth,
   asyncHandler(async (req, res) => {
     const profile = await getFullUserProfile(req.user!.id);
     res.json({ data: profile });
+  })
+);
+
+authRouter.patch(
+  '/me',
+  requireAuth,
+  validate({ body: updateProfileSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof updateProfileSchema>;
+    const updated = await updateMyProfile(req.user!.id, body, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
+    res.json({ data: updated });
+  })
+);
+
+// Two-step verified self-service profile deletion (password + "DELETE MY ACCOUNT" phrase)
+authRouter.delete(
+  '/me',
+  requireAuth,
+  authRateLimiter,
+  validate({ body: deleteAccountSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof deleteAccountSchema>;
+    const result = await deleteMyAccount(req.user!.id, body, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
+    clearRefreshCookie(res);
+    res.json({ data: result });
   })
 );

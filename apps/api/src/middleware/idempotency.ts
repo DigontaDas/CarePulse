@@ -41,6 +41,7 @@ export function idempotencyMiddleware(req: Request, res: Response, next: NextFun
       res.json = ((body: unknown) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+          // Persist idempotency record BEFORE flushing the response so immediate retries & serverless runtimes never race
           prisma.idempotencyRecord
             .create({
               data: {
@@ -56,7 +57,11 @@ export function idempotencyMiddleware(req: Request, res: Response, next: NextFun
             })
             .catch(() => {
               // Concurrent identical key race; safe to ignore persistence conflict
+            })
+            .finally(() => {
+              originalJson(body);
             });
+          return res;
         }
         return originalJson(body);
       }) as Response['json'];

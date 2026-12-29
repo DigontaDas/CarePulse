@@ -88,15 +88,24 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     code: '07',
+    href: '/dashboard/store',
+    label: 'Packages & Checkout',
+    shortLabel: 'Store',
+    group: 'FINANCE & GOVERNANCE',
+    description: 'Buy diagnostic panels & preventive checkup bundles with instant receipts',
+    roles: ['PATIENT', 'RECEPTIONIST', 'SUPER_ADMIN'],
+  },
+  {
+    code: '08',
     href: '/dashboard/billing',
     label: 'Billing & Ledger',
     shortLabel: 'Billing',
     group: 'FINANCE & GOVERNANCE',
-    description: 'Integer-cent invoices, discounts, partial payments, and refunds',
+    description: 'Integer-cent invoices, online self-pay, discounts, and audited refunds',
     roles: ['PATIENT', 'RECEPTIONIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'],
   },
   {
-    code: '08',
+    code: '09',
     href: '/dashboard/analytics',
     label: 'Branch Analytics',
     shortLabel: 'Metrics',
@@ -105,13 +114,22 @@ const NAV_ITEMS: NavItem[] = [
     roles: ['RECEPTIONIST', 'DOCTOR', 'PATHOLOGIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'],
   },
   {
-    code: '09',
+    code: '10',
     href: '/dashboard/audit',
     label: 'Audit & Email Outbox',
     shortLabel: 'Audit',
     group: 'FINANCE & GOVERNANCE',
     description: 'Immutable JSON diffs and clinical email/SMS outbox delivery',
     roles: ['FINANCE_ADMIN', 'PATHOLOGIST', 'SUPER_ADMIN'],
+  },
+  {
+    code: '11',
+    href: '/dashboard/profile',
+    label: 'Profile & Privacy',
+    shortLabel: 'Profile',
+    group: 'FINANCE & GOVERNANCE',
+    description: 'Manage account details and two-step confirmed profile deletion',
+    roles: ['PATIENT', 'RECEPTIONIST', 'DOCTOR', 'LAB_TECH', 'PATHOLOGIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'],
   },
 ];
 
@@ -363,8 +381,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-[#F7F6F2] text-ink transition-colors duration-300">
-      {/* Desktop Midnight-Slate Left Rail (Zero Repetitive Icons, Crisp Architectural Hierarchy) */}
-      <aside className="no-print hidden w-68 shrink-0 flex-col border-r border-slate-800/80 bg-[#0B1320] text-slate-100 lg:flex">
+      {/* Desktop Sticky Full-Height Midnight-Slate Left Rail (Footer Always Visible — Zero Page Scroll Needed!) */}
+      <aside className="no-print sticky top-0 hidden h-screen w-68 shrink-0 flex-col border-r border-slate-800/80 bg-[#0B1320] text-slate-100 lg:flex">
         <div className="flex items-center justify-between border-b border-white/8 px-6 py-5">
           <Link href="/dashboard" className="flex items-center gap-3">
             <CarePulse3DLogo size="sm" />
@@ -676,6 +694,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 )}
               </div>
+              <Link
+                href="/dashboard/profile"
+                className={`hidden items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition sm:inline-flex ${
+                  pathname === '/dashboard/profile'
+                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                    : 'border-border bg-white text-ink hover:bg-surface-subtle'
+                }`}
+              >
+                <span>Profile</span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  router.push('/login');
+                }}
+                className="inline-flex items-center rounded-lg border border-crimson/25 bg-crimson-soft/60 px-3 py-1.5 text-xs font-semibold text-crimson transition hover:bg-crimson hover:text-white"
+              >
+                Sign Out
+              </button>
             </div>
           </header>
         </div>

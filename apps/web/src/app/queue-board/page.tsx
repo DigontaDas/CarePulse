@@ -77,7 +77,13 @@ export default function PublicQueueBoardPage() {
     s.on('queue:updated', onUpdate);
     if (s.connected) joinRoom();
 
+    // Resilient serverless fallback: auto-poll every 10s whenever WebSocket is unavailable
+    const pollId = window.setInterval(() => {
+      if (!s.connected) loadQueues(selectedBranchId);
+    }, 10000);
+
     return () => {
+      window.clearInterval(pollId);
       if (selectedBranchId) {
         s.emit('leave:queue-board', { branchId: selectedBranchId });
       }
