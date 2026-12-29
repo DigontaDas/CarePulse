@@ -12,6 +12,19 @@
 
 ---
 
+## Live Production Deployment
+
+| Surface | Live URL |
+| :--- | :--- |
+| **Web Application (Next.js 15 on Vercel)** | https://carepulse-web-seven.vercel.app |
+| **7-Role One-Click Evaluator Login** | https://carepulse-web-seven.vercel.app/login |
+| **Public Waiting-Room Queue TV Board** | https://carepulse-web-seven.vercel.app/queue-board |
+| **Interactive Swagger API Docs (39 Endpoints)** | https://carepulse-api.vercel.app/api/docs |
+| **OpenAPI 3.0.3 JSON Spec (Postman-Importable)** | https://carepulse-api.vercel.app/api/docs.json |
+| **Production API & Supabase DB Health Check** | https://carepulse-api.vercel.app/api/health |
+
+---
+
 ## Core Engineering Highlights
 
 | Business Problem | CarePulse Engineering Solution |
@@ -126,14 +139,58 @@ npm test
 9. **`tests/commerce-and-profile.test.ts`** — Verifies server-authoritative preventive bundle checkout (`10%–15%` savings, `LabOrder` creation, `PAID` invoice, `Idempotency-Key` replay), patient invoice self-pay IDOR protection (`403 IDOR_BLOCKED`), two-step verified profile deletion (`DELETE MY ACCOUNT` phrase + password verification + PII anonymization + slot release), and sole Super Admin lockout protection (`400 LAST_ADMIN_PROTECTED`).
 
 ### Email Notifications Configuration (Optional Live Delivery)
-Out of the box, CarePulse dispatches clinical emails through the **Transactional Outbox** using a built-in **Nodemailer RFC-2822 Sandbox Preview** (viewable right inside the **Inbox → Preview Email** or **Audit & Email Outbox** panel). To deliver live emails to real inboxes, add either of these to `apps/api/.env` (or Render environment variables):
+Out of the box, CarePulse dispatches clinical emails through the **Transactional Outbox** using a built-in **Nodemailer RFC-2822 Sandbox Preview** (viewable right inside the **Inbox → Preview Email** or **Audit & Email Outbox** panel). To deliver live emails to real inboxes, add either of these to `apps/api/.env` (or Vercel environment variables):
 - **Resend API:** `RESEND_API_KEY="re_..."` + `SMTP_FROM="CarePulse Alerts <alerts@yourdomain.com>"`
 - **Any SMTP Provider (Gmail App Password, Brevo, Mailgun, SES):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
 
 ---
 
-## API Docs & Schema
+## API Docs & Database Schema (ERD)
 
-- **Interactive Swagger UI:** `/api/docs`
-- **OpenAPI 3.0 JSON (Postman-importable):** `/api/docs.json`
-- **Database Schema:** [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma)
+- **Live Swagger UI:** https://carepulse-api.vercel.app/api/docs (local: `http://localhost:4000/api/docs`)
+- **OpenAPI 3.0.3 JSON (Postman-importable):** https://carepulse-api.vercel.app/api/docs.json
+- **Prisma Schema:** [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma)
+
+```mermaid
+erDiagram
+    Branch ||--o{ User : employs
+    Branch ||--o{ PatientProfile : registers_home
+    Branch ||--o{ DoctorSchedule : hosts
+    Branch ||--o{ DoctorScheduleOverride : scopes
+    Branch ||--o{ Appointment : schedules
+    Branch ||--o{ QueueCounter : counts
+    Branch ||--o{ QueueEntry : tracks
+    Branch ||--o{ LabOrder : processes
+    Branch ||--o{ Invoice : bills
+    Branch ||--o{ PaymentTransaction : settles
+    Branch ||--o{ NotificationOutbox : routes
+    Branch ||--o{ AuditLog : scopes
+
+    User ||--o{ RefreshToken : authenticates
+    User ||--o| PatientProfile : claims
+    User ||--o| DoctorProfile : operates
+    User ||--o{ AuditLog : performs
+    User ||--o{ NotificationOutbox : receives
+
+    PatientProfile ||--o{ Appointment : attends
+    PatientProfile ||--o{ QueueEntry : waits_in
+    PatientProfile ||--o{ LabOrder : undergoes
+    PatientProfile ||--o{ Invoice : owes
+
+    DoctorProfile ||--o{ DoctorSchedule : defines
+    DoctorProfile ||--o{ DoctorScheduleOverride : declares
+    DoctorProfile ||--o{ Appointment : conducts
+    DoctorProfile ||--o{ QueueCounter : sequences
+    DoctorProfile ||--o{ QueueEntry : serves
+
+    DoctorScheduleOverride ||--o{ Appointment : impacts
+    Appointment ||--o| QueueEntry : checks_into
+    Appointment ||--o{ LabOrder : triggers
+    Appointment ||--o{ Invoice : generates
+
+    LabTestCatalog ||--o{ LabOrder : templates
+    LabOrder ||--o{ LabOrderEvent : custody_logs
+
+    Invoice ||--o{ InvoiceItem : itemizes
+    Invoice ||--o{ PaymentTransaction : ledger_entries
+```
