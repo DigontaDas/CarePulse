@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { InvoiceStatus, Prisma } from '@prisma/client';
+import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { assertBranchScope, requireAuth, requireRoles } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/errorHandler.js';
@@ -10,6 +12,7 @@ import { validate } from '../../middleware/validate.js';
 import { generateInvoiceNumber, generateLabOrderNumber } from '../../utils/codes.js';
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   OptimisticLockError,
@@ -19,6 +22,54 @@ import { enqueueNotification, processPendingOutboxBatch } from '../notifications
 import { emitLabUpdated } from '../../realtime/socket.js';
 
 export const billingRouter = Router();
+
+const HIGH_VALUE_CASH_THRESHOLD_CENTS = 20000; // $200.00 requires Finance Admin or Super Admin
+const PAYMENT_VERIFICATION_TTL_MS = 5 * 60 * 1000; // 5-minute cryptographic verification window
+
+interface PaymentVerificationPayload {
+  invoiceId: string;
+  invoiceVersion: number;
+  actorId: string;
+  amountCents: number;
+  method: 'CASH' | 'CARD' | 'MOBILE_BANKING' | 'INSURANCE';
+  referenceCode: string;
+  verifiedPatientUhid: string;
+  exp: number;
+}
+
+function normalizeRefCode(raw: string): string {
+  return raw.trim().toUpperCase();
+}
+
+function signPaymentVerificationToken(payload: PaymentVerificationPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', env.JWT_ACCESS_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyPaymentVerificationToken(token: string): PaymentVerificationPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  if (!encoded || !providedSig) return null;
+
+  const expectedSig = crypto.createHmac('sha256', env.JWT_ACCESS_SECRET).update(encoded).digest('base64url');
+  const a = Buffer.from(providedSig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as PaymentVerificationPayload;
+    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 const CURATED_PACKAGES = [
   {
@@ -53,14 +104,34 @@ const selfCheckoutSchema = z.object({
   packageCode: z.enum(['EXEC-FULL', 'CARDIO-MET', 'THYROID-DM']).optional(),
   testCodes: z.array(z.string().min(1)).max(15).optional(),
   paymentMode: z.enum(['CARD', 'MOBILE_BANKING', 'INSURANCE', 'PAY_AT_CLINIC']).default('CARD'),
-  referenceCode: z.string().max(80).optional(),
+  referenceCode: z.string().trim().max(80).optional(),
+  confirmVerified: z.boolean().optional(),
   notes: z.string().max(300).optional(),
+});
+
+const verifyPaymentSchema = z.object({
+  amountCents: z.number().int().positive(),
+  method: z.enum(['CASH', 'CARD', 'MOBILE_BANKING', 'INSURANCE']),
+  referenceCode: z
+    .string()
+    .trim()
+    .min(4, 'Receipt, cash voucher, or POS reference code (minimum 4 characters) is required.')
+    .max(80),
+  verifiedPatientUhid: z
+    .string()
+    .trim()
+    .min(4, 'Enter the patient UHID to verify identity before payment.')
+    .max(40),
+  expectedVersion: z.number().int().positive().optional(),
+  verificationNote: z.string().trim().max(250).optional(),
 });
 
 const selfPaySchema = z.object({
   amountCents: z.number().int().positive(),
   method: z.enum(['CARD', 'MOBILE_BANKING', 'INSURANCE']),
-  referenceCode: z.string().max(80).optional(),
+  referenceCode: z.string().trim().min(4).max(80),
+  verificationToken: z.string().min(20),
+  verificationNote: z.string().trim().max(250).optional(),
 });
 
 const createInvoiceSchema = z.object({
@@ -91,7 +162,13 @@ const discountSchema = z.object({
 const paymentSchema = z.object({
   amountCents: z.number().int().positive(),
   method: z.enum(['CASH', 'CARD', 'MOBILE_BANKING', 'INSURANCE']),
-  referenceCode: z.string().max(80).optional(),
+  referenceCode: z
+    .string()
+    .trim()
+    .min(4, 'Receipt, cash voucher, or POS reference code (minimum 4 characters) is required.')
+    .max(80),
+  verificationToken: z.string().min(20, 'Payment must be verified via /verify-payment before posting.'),
+  verificationNote: z.string().trim().max(250).optional(),
 });
 
 const refundSchema = z.object({
@@ -184,6 +261,23 @@ billingRouter.post(
       throw new BadRequestError('Select at least one diagnostic test or preventive package to check out.');
     }
 
+    if (!body.confirmVerified) {
+      throw new BadRequestError(
+        'Please verify your selected branch, diagnostic panels, and payment total before completing checkout.',
+        undefined,
+        'CHECKOUT_VERIFICATION_REQUIRED'
+      );
+    }
+
+    const payNow = body.paymentMode !== 'PAY_AT_CLINIC';
+    if (payNow && (!body.referenceCode || body.referenceCode.trim().length < 4)) {
+      throw new BadRequestError(
+        'A verified card/payment reference code (minimum 4 characters) is required for immediate online settlement.',
+        undefined,
+        'PAYMENT_REFERENCE_REQUIRED'
+      );
+    }
+
     const [patient, branch, catalogTests] = await Promise.all([
       prisma.patientProfile.findUnique({ where: { id: targetPatientId } }),
       prisma.branch.findUnique({ where: { id: body.branchId } }),
@@ -204,9 +298,9 @@ billingRouter.post(
       : 0;
     const discountCents = pkgDef ? Math.round((pkgEligibleSubtotal * pkgDef.discountPercent) / 100) : 0;
     const totalCents = subtotalCents - discountCents;
-    const payNow = body.paymentMode !== 'PAY_AT_CLINIC';
-    const paymentRef =
-      body.referenceCode?.trim() || `CP-PAY-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    const paymentRef = payNow
+      ? normalizeRefCode(body.referenceCode!)
+      : `CP-CLINIC-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     const idempKey = req.header('idempotency-key')?.trim() || null;
 
     const checkoutResult = await prisma.$transaction(async (tx) => {
@@ -348,17 +442,183 @@ billingRouter.post(
   })
 );
 
-// Patient online self-payment on their own unpaid / partially-paid invoice (IDOR-safe + row-locked)
+// Step 1 of 2 — Mandatory Server-Side Pre-Payment Verification Gate
+// Validates ownership/branch scope, invoice status & optimistic lock, balance ceiling,
+// patient UHID match, unique receipt/cash voucher reference, and high-value cash RBAC
+// before issuing a short-lived HMAC-SHA256 verificationToken required to post payment.
+billingRouter.post(
+  '/invoices/:id/verify-payment',
+  requireAuth,
+  requireRoles('PATIENT', 'RECEPTIONIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'),
+  sensitiveWriteRateLimiter,
+  validate({ body: verifyPaymentSchema }),
+  asyncHandler(async (req, res) => {
+    const invoiceId = String(req.params.id);
+    const { amountCents, method, referenceCode, verifiedPatientUhid, expectedVersion } = req.body as z.infer<
+      typeof verifyPaymentSchema
+    >;
+    const normalizedRef = normalizeRefCode(referenceCode);
+    const normalizedUhid = verifiedPatientUhid.trim().toUpperCase();
+
+    const inv = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      include: {
+        patient: { select: { id: true, uhid: true, fullName: true } },
+        branch: { select: { id: true, code: true, name: true } },
+      },
+    });
+    if (!inv) throw new NotFoundError('Invoice not found');
+
+    if (req.user!.role === 'PATIENT') {
+      if (inv.patientId !== req.user!.patientProfileId) {
+        throw new ForbiddenError('Access denied: invoice belongs to another patient.', 'IDOR_BLOCKED');
+      }
+      if (method === 'CASH') {
+        throw new BadRequestError(
+          'Cash payments cannot be verified online. Select Card, Mobile Banking, or Insurance, or pay at reception.',
+          undefined,
+          'ONLINE_CASH_NOT_ALLOWED'
+        );
+      }
+    } else {
+      assertBranchScope(req.user!, inv.branchId);
+    }
+
+    if (inv.status === 'VOID' || inv.status === 'REFUNDED' || inv.balanceDueCents <= 0) {
+      throw new BadRequestError(
+        `Invoice ${inv.invoiceNumber} is ${inv.status} and has no remaining payable balance.`,
+        undefined,
+        'INVOICE_NOT_PAYABLE'
+      );
+    }
+
+    if (expectedVersion !== undefined && inv.version !== expectedVersion) {
+      throw new OptimisticLockError('Invoice', inv);
+    }
+
+    if (amountCents > inv.balanceDueCents) {
+      throw new BadRequestError(
+        `Payment amount (${amountCents} cents) exceeds remaining balance due (${inv.balanceDueCents} cents).`,
+        { balanceDueCents: inv.balanceDueCents },
+        'OVERPAYMENT_BLOCKED'
+      );
+    }
+
+    if (normalizedUhid !== inv.patient.uhid.toUpperCase()) {
+      throw new BadRequestError(
+        `Patient UHID mismatch. Enter ${inv.patient.uhid} to confirm patient identity before collecting payment.`,
+        { expectedField: 'verifiedPatientUhid' },
+        'PATIENT_UHID_MISMATCH'
+      );
+    }
+
+    if (method === 'CASH' && amountCents >= HIGH_VALUE_CASH_THRESHOLD_CENTS && req.user!.role === 'RECEPTIONIST') {
+      throw new ForbiddenError(
+        'Cash payments of $200.00 or more require Finance Admin or Super Admin verification.',
+        'HIGH_VALUE_CASH_REQUIRES_FINANCE'
+      );
+    }
+
+    const existingRef = await prisma.paymentTransaction.findFirst({
+      where: { referenceCode: { equals: normalizedRef, mode: 'insensitive' } },
+      select: { id: true, invoiceId: true },
+    });
+    if (existingRef) {
+      throw new ConflictError(
+        `Receipt/voucher reference "${normalizedRef}" has already been recorded on another payment. Enter a unique verified reference code.`,
+        { referenceCode: normalizedRef },
+        'DUPLICATE_PAYMENT_REFERENCE'
+      );
+    }
+
+    const exp = Date.now() + PAYMENT_VERIFICATION_TTL_MS;
+    const verificationToken = signPaymentVerificationToken({
+      invoiceId: inv.id,
+      invoiceVersion: inv.version,
+      actorId: req.user!.id,
+      amountCents,
+      method,
+      referenceCode: normalizedRef,
+      verifiedPatientUhid: inv.patient.uhid,
+      exp,
+    });
+
+    res.json({
+      data: {
+        verified: true,
+        verificationToken,
+        expiresAt: new Date(exp).toISOString(),
+        summary: {
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          invoiceVersion: inv.version,
+          patientName: inv.patient.fullName,
+          patientUhid: inv.patient.uhid,
+          branchName: inv.branch.name,
+          amountCents,
+          method,
+          referenceCode: normalizedRef,
+          currentBalanceCents: inv.balanceDueCents,
+          remainingAfterPaymentCents: Math.max(0, inv.balanceDueCents - amountCents),
+        },
+      },
+    });
+  })
+);
+
+// Patient online self-payment on their own unpaid / partially-paid invoice (IDOR-safe + verified + row-locked)
 billingRouter.post(
   '/invoices/:id/self-pay',
   requireAuth,
   requireRoles('PATIENT'),
   sensitiveWriteRateLimiter,
   idempotencyMiddleware,
-  validate({ body: selfPaySchema }),
   asyncHandler(async (req, res) => {
     const invoiceId = String(req.params.id);
-    const { amountCents, method, referenceCode } = req.body as z.infer<typeof selfPaySchema>;
+
+    // Check patient ownership BEFORE payload validation so cross-patient probes always return 403 IDOR_BLOCKED
+    const ownershipCheck = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      select: { id: true, patientId: true },
+    });
+    if (!ownershipCheck) throw new NotFoundError('Invoice not found');
+    if (ownershipCheck.patientId !== req.user!.patientProfileId) {
+      throw new ForbiddenError('Access denied: invoice belongs to another patient.', 'IDOR_BLOCKED');
+    }
+
+    const parsedBody = selfPaySchema.safeParse(req.body);
+    if (!parsedBody.success) {
+      throw new BadRequestError(
+        'Payment must be verified before submitting online self-pay.',
+        parsedBody.error.flatten(),
+        'PAYMENT_VERIFICATION_REQUIRED'
+      );
+    }
+
+    const { amountCents, method, referenceCode, verificationToken, verificationNote } = parsedBody.data;
+    const normalizedRef = normalizeRefCode(referenceCode);
+    const verified = verifyPaymentVerificationToken(verificationToken);
+    if (!verified) {
+      throw new BadRequestError(
+        'Invalid or expired payment verification token. Complete Step 1 verification and retry.',
+        undefined,
+        'PAYMENT_VERIFICATION_REQUIRED'
+      );
+    }
+    if (
+      verified.invoiceId !== invoiceId ||
+      verified.actorId !== req.user!.id ||
+      verified.amountCents !== amountCents ||
+      verified.method !== method ||
+      verified.referenceCode !== normalizedRef
+    ) {
+      throw new BadRequestError(
+        'Payment details changed after verification. Re-verify the payment details before posting.',
+        undefined,
+        'PAYMENT_VERIFICATION_MISMATCH'
+      );
+    }
+
     const idempKey = req.header('idempotency-key')?.trim() || null;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -372,6 +632,13 @@ billingRouter.post(
       if (inv.patientId !== req.user!.patientProfileId) {
         throw new ForbiddenError('Access denied: invoice belongs to another patient.', 'IDOR_BLOCKED');
       }
+      if (inv.version !== verified.invoiceVersion) {
+        throw new ConflictError(
+          'This invoice changed after payment verification. Please re-verify the updated balance.',
+          { currentVersion: inv.version, balanceDueCents: inv.balanceDueCents },
+          'PAYMENT_VERIFICATION_STALE'
+        );
+      }
       if (inv.status === 'VOID' || inv.status === 'REFUNDED' || inv.balanceDueCents <= 0) {
         throw new BadRequestError('This invoice has no remaining payable balance.');
       }
@@ -383,7 +650,18 @@ billingRouter.post(
         );
       }
 
-      const ref = referenceCode?.trim() || `CP-WEB-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const duplicateRef = await tx.paymentTransaction.findFirst({
+        where: { referenceCode: { equals: normalizedRef, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (duplicateRef) {
+        throw new ConflictError(
+          `Payment reference "${normalizedRef}" was already used on another transaction.`,
+          { referenceCode: normalizedRef },
+          'DUPLICATE_PAYMENT_REFERENCE'
+        );
+      }
+
       const paymentTx = await tx.paymentTransaction.create({
         data: {
           invoiceId: inv.id,
@@ -391,7 +669,7 @@ billingRouter.post(
           type: 'PAYMENT',
           method,
           amountCents,
-          referenceCode: ref,
+          referenceCode: normalizedRef,
           idempotencyKey: idempKey ? `selfpay:${inv.id}:${idempKey}` : null,
           recordedById: req.user!.id,
         },
@@ -419,7 +697,7 @@ billingRouter.post(
         channel: 'EMAIL',
         eventType: 'PAYMENT_RECEIVED',
         title: `Online Payment Receipt — ${inv.invoiceNumber}`,
-        message: `Paid $${(amountCents / 100).toFixed(2)} via ${method} (Ref: ${ref}) at ${inv.branch.name}. Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
+        message: `Paid $${(amountCents / 100).toFixed(2)} via ${method} (Verified Ref: ${normalizedRef}) at ${inv.branch.name}. Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
         metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, transactionId: paymentTx.id },
       });
 
@@ -431,7 +709,17 @@ billingRouter.post(
         entityId: inv.id,
         action: 'PATIENT_SELF_PAY',
         beforeState: { paidCents: inv.paidCents, balanceDueCents: inv.balanceDueCents, status: inv.status },
-        afterState: { paidCents: nextPaid, balanceDueCents: nextBalance, status: nextStatus, amountCents, method },
+        afterState: {
+          paidCents: nextPaid,
+          balanceDueCents: nextBalance,
+          status: nextStatus,
+          amountCents,
+          method,
+          referenceCode: normalizedRef,
+          verified: true,
+          verifiedPatientUhid: verified.verifiedPatientUhid,
+          verificationNote: verificationNote?.trim() || null,
+        },
         requestId: req.requestId,
         ipAddress: req.ip,
       });
@@ -645,16 +933,55 @@ billingRouter.patch(
   })
 );
 
-// Record partial or full payment (row-locked + idempotent + overpayment protected)
+// Step 2 of 2 — Record verified partial or full payment (HMAC-verified + row-locked + idempotent + overpayment protected)
 billingRouter.post(
   '/invoices/:id/payments',
   requireAuth,
   requireRoles('RECEPTIONIST', 'FINANCE_ADMIN', 'SUPER_ADMIN'),
+  sensitiveWriteRateLimiter,
   idempotencyMiddleware,
-  validate({ body: paymentSchema }),
   asyncHandler(async (req, res) => {
     const invoiceId = String(req.params.id);
-    const { amountCents, method, referenceCode } = req.body as z.infer<typeof paymentSchema>;
+    const parsedBody = paymentSchema.safeParse(req.body);
+    if (!parsedBody.success) {
+      throw new BadRequestError(
+        'Payment must be verified first (valid reference code and verification token are required).',
+        parsedBody.error.flatten(),
+        'PAYMENT_VERIFICATION_REQUIRED'
+      );
+    }
+
+    const { amountCents, method, referenceCode, verificationToken, verificationNote } = parsedBody.data;
+    const normalizedRef = normalizeRefCode(referenceCode);
+    const verified = verifyPaymentVerificationToken(verificationToken);
+    if (!verified) {
+      throw new BadRequestError(
+        'Invalid or expired payment verification token. Complete Step 1 verification before posting payment.',
+        undefined,
+        'PAYMENT_VERIFICATION_REQUIRED'
+      );
+    }
+    if (
+      verified.invoiceId !== invoiceId ||
+      verified.actorId !== req.user!.id ||
+      verified.amountCents !== amountCents ||
+      verified.method !== method ||
+      verified.referenceCode !== normalizedRef
+    ) {
+      throw new BadRequestError(
+        'Payment amount, method, or receipt reference changed after verification. Please re-verify before posting.',
+        undefined,
+        'PAYMENT_VERIFICATION_MISMATCH'
+      );
+    }
+
+    if (method === 'CASH' && amountCents >= HIGH_VALUE_CASH_THRESHOLD_CENTS && req.user!.role === 'RECEPTIONIST') {
+      throw new ForbiddenError(
+        'Cash payments of $200.00 or more require Finance Admin or Super Admin verification.',
+        'HIGH_VALUE_CASH_REQUIRES_FINANCE'
+      );
+    }
+
     const idempKey = req.header('idempotency-key')?.trim() || null;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -667,6 +994,13 @@ billingRouter.post(
       if (!inv) throw new NotFoundError('Invoice not found');
       assertBranchScope(req.user!, inv.branchId);
 
+      if (inv.version !== verified.invoiceVersion) {
+        throw new ConflictError(
+          'This invoice was modified after payment verification. Refresh and re-verify the balance before posting.',
+          { currentVersion: inv.version, balanceDueCents: inv.balanceDueCents },
+          'PAYMENT_VERIFICATION_STALE'
+        );
+      }
       if (inv.status === 'VOID' || inv.status === 'REFUNDED') {
         throw new BadRequestError(`Cannot record payment on a ${inv.status} invoice.`);
       }
@@ -678,6 +1012,18 @@ billingRouter.post(
         );
       }
 
+      const duplicateRef = await tx.paymentTransaction.findFirst({
+        where: { referenceCode: { equals: normalizedRef, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (duplicateRef) {
+        throw new ConflictError(
+          `Receipt/voucher reference "${normalizedRef}" has already been recorded on another payment.`,
+          { referenceCode: normalizedRef },
+          'DUPLICATE_PAYMENT_REFERENCE'
+        );
+      }
+
       const paymentTx = await tx.paymentTransaction.create({
         data: {
           invoiceId: inv.id,
@@ -685,7 +1031,7 @@ billingRouter.post(
           type: 'PAYMENT',
           method,
           amountCents,
-          referenceCode: referenceCode?.trim() || null,
+          referenceCode: normalizedRef,
           idempotencyKey: idempKey ? `pay:${inv.id}:${idempKey}` : null,
           recordedById: req.user!.id,
         },
@@ -714,7 +1060,7 @@ billingRouter.post(
           channel: 'EMAIL',
           eventType: 'PAYMENT_RECEIVED',
           title: `Payment Receipt — ${inv.invoiceNumber}`,
-          message: `Received $${(amountCents / 100).toFixed(2)} via ${method}. Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
+          message: `Received $${(amountCents / 100).toFixed(2)} via ${method} (Verified Ref: ${normalizedRef}). Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
           metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, transactionId: paymentTx.id },
         });
       }
@@ -727,13 +1073,28 @@ billingRouter.post(
         entityId: inv.id,
         action: 'PAYMENT',
         beforeState: { paidCents: inv.paidCents, balanceDueCents: inv.balanceDueCents, status: inv.status },
-        afterState: { paidCents: nextPaid, balanceDueCents: nextBalance, status: nextStatus, amountCents, method },
+        afterState: {
+          paidCents: nextPaid,
+          balanceDueCents: nextBalance,
+          status: nextStatus,
+          amountCents,
+          method,
+          referenceCode: normalizedRef,
+          verified: true,
+          verifiedPatientUhid: verified.verifiedPatientUhid,
+          verificationNote: verificationNote?.trim() || null,
+        },
+        reason: verificationNote?.trim() || `Pre-payment verified (${normalizedRef})`,
         requestId: req.requestId,
         ipAddress: req.ip,
       });
 
       return { invoice: updatedInvoice, transaction: paymentTx };
     });
+
+    if (process.env.NODE_ENV !== 'test') {
+      processPendingOutboxBatch(10).catch(() => {});
+    }
 
     res.status(201).json({ data: result });
   })

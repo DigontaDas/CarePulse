@@ -23,8 +23,21 @@ describe('Integration — Clinical Store Self-Checkout, Patient Self-Pay & Two-S
     expect(pkgRes.status).toBe(200);
     expect(pkgRes.body.data.packages.length).toBeGreaterThanOrEqual(3);
 
-    // 2. Self-checkout Cardiac & Metabolic Wellness Bundle (10% server-computed discount)
+    // 2a. Unverified self-checkout is blocked (400 CHECKOUT_VERIFICATION_REQUIRED)
+    const unverifiedCheckout = await request(app)
+      .post('/api/v1/billing/self-checkout')
+      .set('Authorization', `Bearer ${patient.token}`)
+      .send({
+        branchId: downtown.id,
+        packageCode: 'CARDIO-MET',
+        paymentMode: 'CARD',
+      });
+    expect(unverifiedCheckout.status).toBe(400);
+    expect(unverifiedCheckout.body.error.code).toBe('CHECKOUT_VERIFICATION_REQUIRED');
+
+    // 2b. Verified self-checkout Cardiac & Metabolic Wellness Bundle (10% server-computed discount)
     const idempKey = `test-checkout-${Date.now()}`;
+    const cardRef = `CARD-4242-${Date.now().toString(36).toUpperCase().slice(-4)}`;
     const checkoutRes = await request(app)
       .post('/api/v1/billing/self-checkout')
       .set('Authorization', `Bearer ${patient.token}`)
@@ -33,6 +46,8 @@ describe('Integration — Clinical Store Self-Checkout, Patient Self-Pay & Two-S
         branchId: downtown.id,
         packageCode: 'CARDIO-MET',
         paymentMode: 'CARD',
+        referenceCode: cardRef,
+        confirmVerified: true,
       });
 
     expect(checkoutRes.status).toBe(201);
@@ -50,6 +65,8 @@ describe('Integration — Clinical Store Self-Checkout, Patient Self-Pay & Two-S
         branchId: downtown.id,
         packageCode: 'CARDIO-MET',
         paymentMode: 'CARD',
+        referenceCode: cardRef,
+        confirmVerified: true,
       });
     expect(replayRes.status).toBe(201);
     expect(replayRes.headers['x-idempotency-replayed']).toBe('true');

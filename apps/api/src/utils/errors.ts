@@ -66,10 +66,17 @@ export function translatePrismaError(err: unknown): AppError | null {
     return new AppError(
       503,
       'DATABASE_UNAVAILABLE',
-      'PostgreSQL database is currently unreachable. Ensure PostgreSQL is running and migrations have been applied.'
+      'Database service is temporarily unreachable or reconnecting. Please retry in a moment.'
     );
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2024') {
+      return new AppError(
+        503,
+        'DATABASE_BUSY',
+        'Database connection pool is momentarily busy. Please retry your request.'
+      );
+    }
     if (err.code === 'P2002') {
       const target = Array.isArray(err.meta?.target) ? err.meta.target.join(', ') : String(err.meta?.target ?? '');
       if (target.includes('uq_active_doctor_slot') || (target.includes('doctor_id') && target.includes('slot_start'))) {

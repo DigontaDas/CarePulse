@@ -37,6 +37,26 @@ export default function BillingLedgerPage() {
   const [payDollars, setPayDollars] = useState('');
   const [payMethod, setPayMethod] = useState('CARD');
   const [payRef, setPayRef] = useState('');
+  const [payUhid, setPayUhid] = useState('');
+  const [payNote, setPayNote] = useState('');
+  const [payAttested, setPayAttested] = useState(false);
+  const [payModalError, setPayModalError] = useState<{ msg: string; fix: string } | null>(null);
+  const [payVerification, setPayVerification] = useState<{
+    verificationToken: string;
+    expiresAt: string;
+    summary: {
+      invoiceNumber: string;
+      invoiceVersion: number;
+      patientName: string;
+      patientUhid: string;
+      branchName: string;
+      amountCents: number;
+      method: string;
+      referenceCode: string;
+      currentBalanceCents: number;
+      remainingAfterPaymentCents: number;
+    };
+  } | null>(null);
 
   const [discTarget, setDiscTarget] = useState<Invoice | null>(null);
   const [discDollars, setDiscDollars] = useState('');
@@ -112,10 +132,25 @@ export default function BillingLedgerPage() {
     }
   }
 
-  // Inline payment validation
+  // Inline payment verification constraints (Step 1 -> Step 2)
   const payCents = Math.round((Number(payDollars) || 0) * 100);
   const payOverBalance = payTarget ? payCents > payTarget.balanceDueCents : false;
-  const payInvalid = payCents <= 0 || payOverBalance;
+  const payRefTooShort = payRef.trim().length < 4;
+  const payUhidMismatch = payTarget
+    ? payUhid.trim().length > 0 && payUhid.trim().toUpperCase() !== payTarget.patient.uhid.toUpperCase()
+    : false;
+  const payUhidMatches = payTarget
+    ? payUhid.trim().toUpperCase() === payTarget.patient.uhid.toUpperCase()
+    : false;
+  const highValueCashBlocked =
+    payMethod === 'CASH' && payCents >= 20000 && user?.role === 'RECEPTIONIST';
+  const verifyDisabled =
+    payCents <= 0 ||
+    payOverBalance ||
+    payRefTooShort ||
+    !payUhidMatches ||
+    !payAttested ||
+    highValueCashBlocked;
 
   // Inline refund validation
   const refundCents = Math.round((Number(refundDollars) || 0) * 100);
@@ -123,11 +158,62 @@ export default function BillingLedgerPage() {
   const refundOverMax = refundTarget ? refundCents > maxRefundCents : false;
   const refundDisabled = refundCents <= 0 || refundOverMax || refundReason.trim().length < 3;
 
-  async function recordPayment(e: React.FormEvent) {
+  async function verifyPaymentStep(e: React.FormEvent) {
     e.preventDefault();
-    if (!payTarget || payInvalid) return;
+    if (!payTarget || verifyDisabled) return;
+    setBusy(true);
+    setPayModalError(null);
+    const isPatientSelfPay = user?.role === 'PATIENT';
+    try {
+      const res = await apiRequest<{
+        data: {
+          verified: boolean;
+          verificationToken: string;
+          expiresAt: string;
+          summary: {
+            invoiceNumber: string;
+            invoiceVersion: number;
+            patientName: string;
+            patientUhid: string;
+            branchName: string;
+            amountCents: number;
+            method: string;
+            referenceCode: string;
+            currentBalanceCents: number;
+            remainingAfterPaymentCents: number;
+          };
+        };
+      }>(`/billing/invoices/${payTarget.id}/verify-payment`, {
+        method: 'POST',
+        body: {
+          amountCents: payCents,
+          method: isPatientSelfPay && payMethod === 'CASH' ? 'CARD' : payMethod,
+          referenceCode: payRef.trim(),
+          verifiedPatientUhid: payUhid.trim(),
+          expectedVersion: payTarget.version,
+          verificationNote: payNote.trim() || undefined,
+        },
+      });
+      setPayVerification({
+        verificationToken: res.data.verificationToken,
+        expiresAt: res.data.expiresAt,
+        summary: res.data.summary,
+      });
+    } catch (err) {
+      setPayModalError({
+        msg: err instanceof ApiError ? err.message : 'Pre-payment verification failed.',
+        fix: 'Confirm patient UHID, use a unique receipt/voucher reference, and ensure the amount does not exceed the current balance.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function postVerifiedPayment() {
+    if (!payTarget || !payVerification) return;
     setBusy(true);
     setFeedback(null);
+    setPayModalError(null);
     const isPatientSelfPay = user?.role === 'PATIENT';
     try {
       const endpoint = isPatientSelfPay
@@ -137,19 +223,29 @@ export default function BillingLedgerPage() {
         method: 'POST',
         idempotencyKey: createIdempotencyKey('pay'),
         body: {
-          amountCents: payCents,
-          method: isPatientSelfPay && payMethod === 'CASH' ? 'CARD' : payMethod,
-          referenceCode: payRef || undefined,
+          amountCents: payVerification.summary.amountCents,
+          method: payVerification.summary.method,
+          referenceCode: payVerification.summary.referenceCode,
+          verificationToken: payVerification.verificationToken,
+          verificationNote: payNote.trim() || undefined,
         },
       });
       setFeedback({
         type: 'ok',
-        text: `Posted payment of ${formatCents(payCents)} on ${payTarget.invoiceNumber}.`,
+        text: `Verified payment of ${formatCents(payVerification.summary.amountCents)} (${payVerification.summary.method} · ${payVerification.summary.referenceCode}) posted on ${payTarget.invoiceNumber}.`,
       });
-      closeModal(() => setPayTarget(null));
+      closeModal(() => {
+        setPayTarget(null);
+        setPayVerification(null);
+      });
       await loadInvoices();
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Payment failed.' });
+      setPayVerification(null);
+      setPayModalError({
+        msg: err instanceof ApiError ? err.message : 'Payment posting failed.',
+        fix: 'If the invoice balance changed or your verification token expired, re-verify the details in Step 1.',
+      });
+      await loadInvoices();
     } finally {
       setBusy(false);
     }
@@ -337,6 +433,11 @@ export default function BillingLedgerPage() {
                             setPayDollars((inv.balanceDueCents / 100).toFixed(2));
                             setPayMethod('CARD');
                             setPayRef('');
+                            setPayUhid('');
+                            setPayNote('');
+                            setPayAttested(false);
+                            setPayVerification(null);
+                            setPayModalError(null);
                           })
                         }
                         className="rounded-lg bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
@@ -550,81 +651,254 @@ export default function BillingLedgerPage() {
         </div>
       )}
 
-      {/* Collect Payment Modal */}
+      {/* Collect Payment Modal — Two-Step Server-Verified Payment Gate */}
       {payTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-2xl">
-            <h3 className="font-display text-lg font-bold">Record Payment — {payTarget.invoiceNumber}</h3>
-            <p className="mt-1 font-mono text-xs text-ink-muted">
-              Balance Due: {formatCents(payTarget.balanceDueCents)} (Partial payments supported)
-            </p>
-            <form onSubmit={recordPayment} className="mt-4 space-y-3.5">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <label htmlFor="pay-amount" className="block text-xs font-semibold text-ink">
-                  Payment Amount (USD)
-                </label>
-                <input
-                  id="pay-amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={payDollars}
-                  onChange={(e) => setPayDollars(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm"
-                />
-                {payOverBalance && (
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#0e7490]">
+                  Verified Payment Gate · Lock v{payTarget.version}
+                </div>
+                <h3 className="mt-0.5 font-display text-lg font-bold text-ink">
+                  {payVerification ? 'Confirm Verified Payment' : 'Verify Payment Details'} — {payTarget.invoiceNumber}
+                </h3>
+                <p className="mt-1 font-mono text-xs text-ink-muted">
+                  Patient: {payTarget.patient.fullName} ({payTarget.patient.uhid}) · Due:{' '}
+                  {formatCents(payTarget.balanceDueCents)}
+                </p>
+              </div>
+            </div>
+
+            {/* Step Progress Indicator */}
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-subtle/50 p-1.5 font-mono text-[11px]">
+              <div
+                className={`rounded-lg px-3 py-1.5 text-center font-semibold ${
+                  !payVerification ? 'bg-[#04392C] text-white' : 'bg-emerald-soft text-emerald-ok'
+                }`}
+              >
+                {payVerification ? '✓ 1. Details Verified' : '1. Verify Details'}
+              </div>
+              <div
+                className={`rounded-lg px-3 py-1.5 text-center font-semibold ${
+                  payVerification ? 'bg-[#D94826] text-white' : 'text-ink-muted'
+                }`}
+              >
+                2. Confirm &amp; Post
+              </div>
+            </div>
+
+            {payModalError && (
+              <div className="mt-3">
+                <FieldError message={payModalError.msg} fix={payModalError.fix} />
+              </div>
+            )}
+
+            {!payVerification ? (
+              <form onSubmit={verifyPaymentStep} className="mt-4 space-y-3.5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="pay-amount" className="block text-xs font-semibold text-ink">
+                      Payment Amount (USD)
+                    </label>
+                    <input
+                      id="pay-amount"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={payDollars}
+                      onChange={(e) => setPayDollars(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm"
+                    />
+                    {payOverBalance && (
+                      <FieldError
+                        message={`Exceeds balance due (${formatCents(payTarget.balanceDueCents)}).`}
+                        fix={`Enter ${formatCents(payTarget.balanceDueCents)} or less.`}
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="pay-method" className="block text-xs font-semibold text-ink">
+                      Payment Method
+                    </label>
+                    <select
+                      id="pay-method"
+                      value={payMethod}
+                      onChange={(e) => setPayMethod(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                    >
+                      <option value="CARD">Card / POS</option>
+                      {user?.role !== 'PATIENT' && <option value="CASH">Cash (Drawer Verified)</option>}
+                      <option value="MOBILE_BANKING">Mobile Banking</option>
+                      <option value="INSURANCE">Insurance</option>
+                    </select>
+                  </div>
+                </div>
+
+                {payMethod === 'CASH' && (
+                  <div className="rounded-xl border border-amber-alert/35 bg-amber-soft/50 px-3.5 py-2.5 text-xs text-ink">
+                    <span className="font-semibold text-amber-alert">Cash Verification Constraint:</span> Every cash
+                    collection requires a unique drawer receipt/voucher reference and UHID verification. Cash payments of{' '}
+                    <strong>$200.00+</strong> require <strong>Finance Admin</strong> or <strong>Super Admin</strong>.
+                  </div>
+                )}
+
+                {highValueCashBlocked && (
                   <FieldError
-                    message={`Amount exceeds remaining balance of ${formatCents(payTarget.balanceDueCents)}.`}
-                    fix={`Enter ${formatCents(payTarget.balanceDueCents)} or less to record a valid payment.`}
+                    message="Cash payments of $200.00 or more cannot be posted by Reception."
+                    fix="Have a Finance Admin or Super Admin verify this payment, or split under $200.00 / use Card."
                   />
                 )}
-              </div>
-              <div>
-                <label htmlFor="pay-method" className="block text-xs font-semibold text-ink">
-                  Payment Method
+
+                <div>
+                  <label htmlFor="pay-ref" className="block text-xs font-semibold text-ink">
+                    {payMethod === 'CASH'
+                      ? 'Cash Voucher / Drawer Receipt Number (Required, Unique)'
+                      : 'POS Approval / Transaction Reference (Required, Unique)'}
+                  </label>
+                  <input
+                    id="pay-ref"
+                    required
+                    minLength={4}
+                    value={payRef}
+                    onChange={(e) => setPayRef(e.target.value)}
+                    placeholder={payMethod === 'CASH' ? 'e.g., CASH-VCH-1042' : 'e.g., POS-88122'}
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm uppercase"
+                  />
+                  {payRef.length > 0 && payRefTooShort && (
+                    <FieldError
+                      message="Reference code must be at least 4 characters."
+                      fix="Enter the full cash voucher or POS receipt number."
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="pay-uhid" className="block text-xs font-semibold text-ink">
+                    Confirm Patient UHID ({payTarget.patient.uhid})
+                  </label>
+                  <input
+                    id="pay-uhid"
+                    required
+                    value={payUhid}
+                    onChange={(e) => setPayUhid(e.target.value)}
+                    placeholder={payTarget.patient.uhid}
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm uppercase"
+                  />
+                  {payUhidMismatch && (
+                    <FieldError
+                      message={`Entered UHID does not match ${payTarget.patient.uhid}.`}
+                      fix={`Type ${payTarget.patient.uhid} exactly to confirm you are billing the right patient.`}
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="pay-note" className="block text-xs font-semibold text-ink">
+                    Verification Note (Optional Audit Context)
+                  </label>
+                  <input
+                    id="pay-note"
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    placeholder={
+                      payMethod === 'CASH'
+                        ? 'e.g., Cash counted and verified at reception drawer'
+                        : 'e.g., Card slip matched to invoice total'
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/40 p-3 text-xs text-ink">
+                  <input
+                    type="checkbox"
+                    checked={payAttested}
+                    onChange={(e) => setPayAttested(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-border accent-[#04392C]"
+                  />
+                  <span>
+                    I have verified the patient UHID (<strong>{payTarget.patient.uhid}</strong>), remaining balance (
+                    <strong>{formatCents(payTarget.balanceDueCents)}</strong>), and physical cash / payment receipt
+                    reference before posting.
+                  </span>
                 </label>
-                <select
-                  id="pay-method"
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
-                >
-                  <option value="CARD">Card / POS</option>
-                  <option value="CASH">Cash</option>
-                  <option value="MOBILE_BANKING">Mobile Banking</option>
-                  <option value="INSURANCE">Insurance</option>
-                </select>
+
+                {verifyDisabled && (
+                  <DisabledActionHint reason="Enter a valid amount within balance, a unique 4+ character receipt/voucher ref, matching patient UHID, and tick the verification box to continue." />
+                )}
+
+                <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      closeModal(() => {
+                        setPayTarget(null);
+                        setPayVerification(null);
+                      })
+                    }
+                    className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy || verifyDisabled}
+                    className="rounded-xl bg-[#04392C] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-45"
+                  >
+                    {busy ? 'Verifying on Server...' : 'Verify Payment Details →'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="mt-4 space-y-4">
+                <div className="rounded-xl border border-emerald-ok/35 bg-emerald-soft/40 p-4">
+                  <div className="flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-ok">
+                    <AnimatedCheckmark className="h-4 w-4" />
+                    <span>Server Verification Passed · Signed Token Issued</span>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-y-2 text-xs">
+                    <dt className="text-ink-muted">Patient &amp; UHID</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {payVerification.summary.patientName} ({payVerification.summary.patientUhid})
+                    </dd>
+                    <dt className="text-ink-muted">Method &amp; Reference</dt>
+                    <dd className="text-right font-mono font-semibold text-ink">
+                      {payVerification.summary.method} · {payVerification.summary.referenceCode}
+                    </dd>
+                    <dt className="text-ink-muted">Amount to Post</dt>
+                    <dd className="text-right font-mono text-sm font-extrabold text-emerald-ok">
+                      {formatCents(payVerification.summary.amountCents)}
+                    </dd>
+                    <dt className="text-ink-muted">Remaining Balance After</dt>
+                    <dd className="text-right font-mono font-bold text-ink">
+                      {formatCents(payVerification.summary.remainingAfterPaymentCents)}
+                    </dd>
+                  </dl>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setPayVerification(null)}
+                    className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-ink"
+                  >
+                    ← Edit Details
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={postVerifiedPayment}
+                    className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#b8381b] disabled:opacity-45"
+                  >
+                    {busy ? 'Posting Verified Payment...' : 'Confirm & Post Verified Payment'}
+                  </button>
+                </div>
               </div>
-              <div>
-                <label htmlFor="pay-ref" className="block text-xs font-semibold text-ink">
-                  Receipt / Terminal Ref (optional)
-                </label>
-                <input
-                  id="pay-ref"
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  placeholder="e.g., POS-88122"
-                  className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-                <button
-                  type="button"
-                  onClick={() => closeModal(() => setPayTarget(null))}
-                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy || payInvalid}
-                  className="rounded-xl bg-[#D94826] px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-45"
-                >
-                  {busy ? 'Posting...' : 'Post Payment'}
-                </button>
-              </div>
-            </form>
+            )}
           </div>
         </div>
       )}
