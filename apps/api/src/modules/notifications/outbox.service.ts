@@ -2,6 +2,7 @@ import type { NotificationChannel, Prisma } from '@prisma/client';
 import { prisma, type TxClient } from '../../config/prisma.js';
 import { emitNotificationToUser } from '../../realtime/socket.js';
 import { env } from '../../config/env.js';
+import { sendClinicalEmail } from './email.service.js';
 
 export interface OutboxInput {
   recipientUserId: string;
@@ -16,7 +17,7 @@ export interface OutboxInput {
 /**
  * Enqueues a notification inside the caller's database transaction (Transactional Outbox Pattern).
  * Guarantees that if the business transaction rolls back, no phantom notification is ever sent;
- * if it commits, the outbox worker guarantees reliable delivery even across transient failures.
+ * if it commits, the outbox worker guarantees reliable email/SMS/in-app delivery even across failures.
  */
 export async function enqueueNotification(client: TxClient | typeof prisma, input: OutboxInput) {
   return client.notificationOutbox.create({
@@ -49,6 +50,10 @@ export async function processPendingOutboxBatch(batchSize = 25): Promise<number>
         status: 'PENDING',
         attempts: { lt: 5 },
       },
+      include: {
+        recipientUser: { select: { email: true, fullName: true } },
+        branch: { select: { name: true, code: true } },
+      },
       orderBy: { createdAt: 'asc' },
       take: batchSize,
     });
@@ -61,7 +66,52 @@ export async function processPendingOutboxBatch(batchSize = 25): Promise<number>
 
     for (const item of pending) {
       try {
-        // Simulated external SMS/Email/Push transport + live Socket.IO delivery
+        const existingMeta =
+          item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+            ? (item.metadata as Record<string, unknown>)
+            : {};
+
+        let nextMetadata: Record<string, unknown> = existingMeta;
+
+        // Real email transport (Resend / SMTP / RFC-2822 Sandbox Preview) for EMAIL channel rows
+        if (item.channel === 'EMAIL') {
+          const overrideTo = typeof existingMeta.overrideRecipientEmail === 'string' ? existingMeta.overrideRecipientEmail : null;
+          const targetEmail = overrideTo || item.recipientUser?.email;
+
+          if (targetEmail) {
+            const refCode =
+              typeof existingMeta.orderNumber === 'string'
+                ? existingMeta.orderNumber
+                : typeof existingMeta.bookingCode === 'string'
+                ? existingMeta.bookingCode
+                : typeof existingMeta.invoiceId === 'string'
+                ? existingMeta.invoiceId
+                : null;
+
+            const dispatch = await sendClinicalEmail({
+              to: targetEmail,
+              recipientName: item.recipientUser?.fullName,
+              subject: item.title,
+              eventType: item.eventType,
+              bodyText: item.message,
+              branchName: item.branch ? `${item.branch.name} (${item.branch.code})` : null,
+              referenceCode: refCode,
+            });
+
+            nextMetadata = {
+              ...existingMeta,
+              emailDelivery: {
+                mode: dispatch.mode,
+                recipientEmail: dispatch.recipientEmail,
+                subject: dispatch.subject,
+                messageId: dispatch.messageId,
+                sentAt: dispatch.sentAt,
+                htmlPreview: dispatch.htmlPreview,
+              },
+            };
+          }
+        }
+
         const updated = await prisma.notificationOutbox.update({
           where: { id: item.id },
           data: {
@@ -69,6 +119,7 @@ export async function processPendingOutboxBatch(batchSize = 25): Promise<number>
             attempts: { increment: 1 },
             sentAt: new Date(),
             lastError: null,
+            metadata: nextMetadata as Prisma.InputJsonValue,
           },
         });
 
@@ -107,11 +158,15 @@ export function startOutboxWorker(): void {
 
   const scheduleNext = () => {
     const backoffFactor = Math.min(8, Math.pow(2, consecutiveDbFailures));
-    const delay = consecutiveDbFailures > 0 ? Math.min(30000, env.OUTBOX_POLL_INTERVAL_MS * backoffFactor) : env.OUTBOX_POLL_INTERVAL_MS;
+    const delay =
+      consecutiveDbFailures > 0
+        ? Math.min(30000, env.OUTBOX_POLL_INTERVAL_MS * backoffFactor)
+        : env.OUTBOX_POLL_INTERVAL_MS;
     workerTimer = setTimeout(() => {
       processPendingOutboxBatch()
         .catch((err) => {
-          const isInitErr = err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'PrismaClientInitializationError';
+          const isInitErr =
+            err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'PrismaClientInitializationError';
           if (isInitErr) {
             consecutiveDbFailures += 1;
             if (!dbDownLogged) {

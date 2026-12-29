@@ -286,11 +286,11 @@ appointmentsRouter.post(
         await enqueueNotification(tx, {
           recipientUserId: patient.userId,
           branchId: branch.id,
-          channel: 'IN_APP',
+          channel: 'EMAIL',
           eventType: 'APPOINTMENT_CONFIRMED',
           title: `Appointment Confirmed (${appointment.bookingCode})`,
           message: `Booked with ${doctor.user.fullName} at ${branch.name} on ${slotStart.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
-          metadata: { appointmentId: appointment.id, invoiceId: invoice.id },
+          metadata: { appointmentId: appointment.id, bookingCode: appointment.bookingCode, invoiceId: invoice.id },
         });
       }
 

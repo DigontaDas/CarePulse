@@ -329,11 +329,11 @@ billingRouter.post(
         await enqueueNotification(tx, {
           recipientUserId: inv.patient.userId,
           branchId: inv.branchId,
-          channel: 'IN_APP',
+          channel: 'EMAIL',
           eventType: 'PAYMENT_RECEIVED',
           title: `Payment Receipt — ${inv.invoiceNumber}`,
           message: `Received $${(amountCents / 100).toFixed(2)} via ${method}. Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
-          metadata: { invoiceId: inv.id, transactionId: paymentTx.id },
+          metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, transactionId: paymentTx.id },
         });
       }
 
