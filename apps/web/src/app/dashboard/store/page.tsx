@@ -69,6 +69,8 @@ function StoreCheckoutContent() {
   const [patientId, setPatientId] = useState('');
   const [paymentMode, setPaymentMode] = useState<'CARD' | 'MOBILE_BANKING' | 'INSURANCE' | 'PAY_AT_CLINIC'>('CARD');
   const [cardLast4, setCardLast4] = useState('4242');
+  const [paymentRefInput, setPaymentRefInput] = useState('');
+  const [confirmVerified, setConfirmVerified] = useState(false);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ msg: string; fix: string } | null>(null);
@@ -144,10 +146,16 @@ function StoreCheckoutContent() {
     setSelectedTestCodes((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
   }
 
+  const paymentRefReady =
+    paymentMode === 'PAY_AT_CLINIC' ||
+    (paymentMode === 'CARD' ? cardLast4.replace(/\D/g, '').length === 4 : paymentRefInput.trim().length >= 4);
+
   const canSubmit =
     includedCodes.length > 0 &&
     Boolean(branchId) &&
     (user?.role === 'PATIENT' || Boolean(patientId)) &&
+    paymentRefReady &&
+    confirmVerified &&
     !busy;
 
   async function completeCheckout(e: React.FormEvent) {
@@ -155,6 +163,12 @@ function StoreCheckoutContent() {
     if (!canSubmit) return;
     setBusy(true);
     setError(null);
+    const computedRef =
+      paymentMode === 'PAY_AT_CLINIC'
+        ? undefined
+        : paymentMode === 'CARD'
+          ? `CARD-${cardLast4.replace(/\D/g, '').slice(-4)}-${Date.now().toString(36).toUpperCase().slice(-4)}`
+          : paymentRefInput.trim().toUpperCase();
     try {
       const res = await apiRequest<{ data: CheckoutReceipt }>('/billing/self-checkout', {
         method: 'POST',
@@ -165,14 +179,16 @@ function StoreCheckoutContent() {
           ...(selectedPackage ? { packageCode: selectedPackage } : {}),
           ...(selectedTestCodes.length > 0 ? { testCodes: selectedTestCodes } : {}),
           paymentMode,
-          referenceCode:
-            paymentMode === 'CARD' ? `CARD-****${cardLast4.replace(/\D/g, '').slice(-4) || '4242'}` : undefined,
+          referenceCode: computedRef,
+          confirmVerified: true,
           notes: notes.trim() || undefined,
         },
       });
       setReceipt(res.data);
       setSelectedPackage(null);
       setSelectedTestCodes([]);
+      setConfirmVerified(false);
+      setPaymentRefInput('');
       await refreshNotifications();
     } catch (err) {
       setError({
@@ -489,7 +505,7 @@ function StoreCheckoutContent() {
               {paymentMode === 'CARD' && (
                 <div>
                   <label htmlFor="store-card" className="block text-xs font-semibold text-ink">
-                    Simulated Test Card Last 4 Digits (No Real Card Charged)
+                    Verified Card Last 4 Digits (Required, Simulated)
                   </label>
                   <input
                     id="store-card"
@@ -498,6 +514,25 @@ function StoreCheckoutContent() {
                     onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, ''))}
                     placeholder="4242"
                     className="mt-1 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+              )}
+
+              {(paymentMode === 'MOBILE_BANKING' || paymentMode === 'INSURANCE') && (
+                <div>
+                  <label htmlFor="store-payref" className="block text-xs font-semibold text-ink">
+                    {paymentMode === 'INSURANCE'
+                      ? 'Insurance Pre-Auth / Policy Reference (Required)'
+                      : 'Mobile Banking Transaction Reference (Required)'}
+                  </label>
+                  <input
+                    id="store-payref"
+                    required
+                    minLength={4}
+                    value={paymentRefInput}
+                    onChange={(e) => setPaymentRefInput(e.target.value)}
+                    placeholder={paymentMode === 'INSURANCE' ? 'e.g., INS-AUTH-8821' : 'e.g., MFS-TXN-4490'}
+                    className="mt-1 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 font-mono text-sm uppercase"
                   />
                 </div>
               )}
@@ -533,8 +568,29 @@ function StoreCheckoutContent() {
                 </div>
               </div>
 
-              {!canSubmit && pricing.chosenTests.length === 0 && (
-                <DisabledActionHint reason="Select at least one bundle or lab panel above to unlock checkout." />
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/40 p-3 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={confirmVerified}
+                  onChange={(e) => setConfirmVerified(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-border accent-[#04392C]"
+                />
+                <span>
+                  I have verified the collection branch, selected diagnostic panels, and total amount (
+                  <strong>{formatCents(pricing.totalCents)}</strong>) before checkout.
+                </span>
+              </label>
+
+              {!canSubmit && (
+                <DisabledActionHint
+                  reason={
+                    pricing.chosenTests.length === 0
+                      ? 'Select at least one bundle or lab panel above to unlock checkout.'
+                      : !paymentRefReady
+                        ? 'Enter a valid 4+ character payment reference or card last 4 digits.'
+                        : 'Tick the verification checkbox above to confirm order details before payment.'
+                  }
+                />
               )}
 
               <ProgressActionButton

@@ -102,10 +102,10 @@ function LoginContent() {
           msg: 'Email or password did not match any active CarePulse account.',
           fix: 'Double-check your email or use CarePulse@2026 with any of the 7 seeded demo accounts.',
         });
-      } else if (err instanceof ApiError && err.code === 'DATABASE_UNAVAILABLE') {
+      } else if (err instanceof ApiError && (err.code === 'DATABASE_UNAVAILABLE' || err.code === 'DATABASE_BUSY')) {
         setError({
-          msg: 'PostgreSQL database is currently offline or not migrated.',
-          fix: 'Connect your Supabase or local PostgreSQL DATABASE_URL in apps/api/.env, run migrations & seed, then retry.',
+          msg: 'The clinical database is momentarily busy or reconnecting.',
+          fix: 'Wait a couple of seconds and click Sign In again.',
         });
       } else if (err instanceof ApiError) {
         setError({
