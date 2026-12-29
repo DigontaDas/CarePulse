@@ -1,8 +1,1 @@
 blank_issues_enabled: false
-contact_links:
-  - name: Security Vulnerability Disclosure
-    url: https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/blob/main/SECURITY.md
-    about: Please review SECURITY.md before reporting security or PHI privacy findings.
-  - name: Interactive API Documentation (OpenAPI 3.0)
-    url: https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/blob/main/docs/openapi.json
-    about: Inspect endpoint contracts, schemas, and error codes.

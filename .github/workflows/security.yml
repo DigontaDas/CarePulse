@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify no hardcoded Supabase or Postgres passwords in source
         run: |
-          if git grep -nE 'postgresql://[^:]+:[^@]+@.*pooler\.supabase\.com' -- ':(exclude)*.example' ':(exclude)docs/DEPLOYMENT.md'; then
+          if git grep -nE 'postgresql://[^:]+:[^@]+@.*pooler\.supabase\.com' -- ':(exclude)*.example'; then
             echo "ERROR: Hardcoded Supabase connection string detected!"
             exit 1
           fi
@@ -52,7 +52,9 @@ jobs:
         run: npm ci
 
       - name: Validate Prisma schema integrity
-        run: npx --workspace @carepulse/api prisma validate
+        env:
+          DATABASE_URL: postgresql://carepulse:ci_validate@localhost:5432/carepulse?schema=public
+        run: npm --workspace @carepulse/api exec -- prisma validate
 
       - name: Audit production dependencies (critical severity gate)
         run: npm audit --omit=dev --audit-level=critical
