@@ -1,61 +1,120 @@
-# CarePulse - Multi-Branch Healthcare & Diagnostic Center Operations Platform
+<div align="center">
+
+<img src="apps/web/src/app/icon.svg" width="76" height="76" alt="CarePulse Logo" />
+
+# CarePulse
+
+**Multi-Branch Healthcare & Diagnostic Center Operations Platform**
 
 [![CarePulse CI](https://github.com/DigontaDas/CarePulse/actions/workflows/ci.yml/badge.svg)](https://github.com/DigontaDas/CarePulse/actions/workflows/ci.yml)
 [![Security Hygiene](https://github.com/DigontaDas/CarePulse/actions/workflows/security.yml/badge.svg)](https://github.com/DigontaDas/CarePulse/actions/workflows/security.yml)
-![Next.js 15](https://img.shields.io/badge/Next.js-15-04392C?style=flat-square)
-![Express + Prisma](https://img.shields.io/badge/Express%20%2B%20Prisma-PostgreSQL%2017-0E7490?style=flat-square)
-![Tests](https://img.shields.io/badge/Vitest-9%20Suites%20%7C%2017%20Passed-16A34A?style=flat-square)
+[![Live App](https://img.shields.io/badge/Live_App-Vercel-04392C?style=flat-square&logo=vercel)](https://carepulse-web-seven.vercel.app)
+[![API Docs](https://img.shields.io/badge/Swagger_UI-40_Endpoints-0E7490?style=flat-square&logo=swagger)](https://carepulse-api.vercel.app/api/docs)
+[![Demo Video](https://img.shields.io/badge/Demo_Video-YouTube-D94826?style=flat-square&logo=youtube)](https://youtu.be/2nAh891jPE0)
+[![Tests](https://img.shields.io/badge/Vitest-9_Suites_|_17_Passed-16A34A?style=flat-square)](apps/api/tests)
 
-**CarePulse** is a full-stack, transaction-safe multi-branch healthcare and diagnostic center operations platform built to eliminate double-booked appointments, waiting-room chaos, untracked diagnostic samples, manual accounting errors, silent concurrent record overwrites, and fragmented cross-branch patient data.
+[Live Web App](https://carepulse-web-seven.vercel.app) · [Watch Demo Video](https://youtu.be/2nAh891jPE0) · [Swagger API Docs](https://carepulse-api.vercel.app/api/docs) · [Live Queue Board](https://carepulse-web-seven.vercel.app/queue-board) · [API Health](https://carepulse-api.vercel.app/api/health)
 
-> All patient records, staff profiles, diagnostic results, and financial entries in this repository are **100% fictional**.
+</div>
 
----
+CarePulse is a full-stack, transaction-safe multi-branch healthcare and diagnostic operations platform built with Next.js 15, Express, TypeScript, Prisma, Socket.IO, and Supabase PostgreSQL 17. It solves double-booked appointments, sudden doctor schedule emergencies, waiting-room congestion, untracked lab samples, silent concurrent record overwrites, financial ledger drift, and cross-branch patient fragmentation.
 
-## Live Production Deployment
+> All patient profiles, staff accounts, diagnostic reports, and financial transactions in this repository are 100% fictional.
 
-| Surface | Live URL |
+## Live Links & Resources
+
+| Resource | Link |
 | :--- | :--- |
-| **Web Application (Next.js 15 on Vercel)** | https://carepulse-web-seven.vercel.app |
+| **Live Web Application (Vercel)** | https://carepulse-web-seven.vercel.app |
 | **7-Role One-Click Evaluator Login** | https://carepulse-web-seven.vercel.app/login |
 | **Public Waiting-Room Queue TV Board** | https://carepulse-web-seven.vercel.app/queue-board |
-| **Interactive Swagger API Docs (39 Endpoints)** | https://carepulse-api.vercel.app/api/docs |
-| **OpenAPI 3.0.3 JSON Spec (Postman-Importable)** | https://carepulse-api.vercel.app/api/docs.json |
+| **Full Feature Walkthrough Video (YouTube)** | https://youtu.be/2nAh891jPE0 |
+| **Interactive Swagger API Docs (40 Endpoints)** | https://carepulse-api.vercel.app/api/docs |
+| **OpenAPI 3.0.3 JSON (Postman Import)** | https://carepulse-api.vercel.app/api/docs.json |
 | **Production API & Supabase DB Health Check** | https://carepulse-api.vercel.app/api/health |
 
----
+## Video Walkthrough
 
-## Core Engineering Highlights
+<div align="center">
+  <a href="https://youtu.be/2nAh891jPE0" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.youtube.com/vi/2nAh891jPE0/maxresdefault.jpg" width="760" alt="CarePulse Full Feature Walkthrough Video" />
+  </a>
+  <br />
+  <sub>Click the preview above to watch the full platform walkthrough on YouTube: <a href="https://youtu.be/2nAh891jPE0">https://youtu.be/2nAh891jPE0</a></sub>
+</div>
 
-| Business Problem | CarePulse Engineering Solution |
+## System Architecture
+
+<div align="center">
+  <img src=".github/assets/carepulse-architecture.png" width="100%" alt="CarePulse Full-Stack System Architecture" />
+</div>
+
+### Repository Layout
+
+```text
+carepulse/
+├── apps/
+│   ├── api/                 # Express + TypeScript + Prisma + Socket.IO REST API (Vercel sin1)
+│   │   ├── prisma/          # Schema, PostgreSQL partial unique index migration, fictional seed
+│   │   ├── src/
+│   │   │   ├── config/      # Env validation, Supabase :6543 pooler Prisma client, Swagger spec
+│   │   │   ├── middleware/  # HS256 JWT auth, CSRF origin guard, rate limiters, sanitizer, idempotency
+│   │   │   ├── modules/     # auth, branches, patients, doctors, appointments, queues, lab, billing, notifications, audit, analytics
+│   │   │   └── realtime/    # Socket.IO live room broadcasts
+│   │   └── tests/           # 9 Vitest + Supertest integration, concurrency & security suites
+│   └── web/                 # Next.js 15 App Router + Tailwind CSS v4 frontend (Vercel Edge)
+│       ├── public/          # Clinic photography & media assets
+│       └── src/
+│           ├── app/         # Public landing, /queue-board, /login, /register, /dashboard/*
+│           ├── components/  # AppShell, CarePulse3DLogo, CraftPrimitives, MotionPrimitives
+│           └── middleware.ts# Edge CSP, HSTS, X-Frame-Options, PHI no-store cache headers
+├── .github/
+│   ├── assets/              # System architecture blueprint image
+│   └── workflows/           # CI build pipeline & Security Hygiene secret/schema checks
+└── docker-compose.yml       # Optional local PostgreSQL 16 container (port 5433)
+```
+
+## Core Engineering Solutions
+
+| Business Challenge | Engineering Solution |
 | :--- | :--- |
-| **Double-booked appointment slots** | PostgreSQL row-level locking (`SELECT ... FOR UPDATE`) + custom partial unique index (`uq_active_doctor_slot` on `(doctor_id, slot_start) WHERE status IN ('CONFIRMED', 'CHECKED_IN', 'IN_CONSULTATION')`) + `Idempotency-Key` middleware |
-| **Doctor emergency schedule changes** | Atomic override transaction that blocks the window, transitions affected bookings to `RESCHEDULE_REQUIRED`, enqueues SMS/In-App `NotificationOutbox` alerts, writes `AuditLog`, broadcasts Socket.IO events, and populates Reception's one-click Recovery Queue |
-| **Waiting-room congestion & missed turns** | Concurrency-safe daily serial token counter (`INSERT ... ON CONFLICT DO UPDATE RETURNING`) + real-time Socket.IO broadcasts to `/queue-board` (PHI-masked TV display) and patients' live mobile tracker with rolling dynamic ETA |
-| **Untracked samples & undelivered lab reports** | Four-Eyes diagnostic pipeline (`ORDERED → SAMPLE_COLLECTED [barcode] → PROCESSING → PENDING_REVIEW → APPROVED / REVISION_REQUIRED`). `LAB_TECH` cannot self-approve (`403`); `PATHOLOGIST` digitally signs with a SHA-256 digest and automatically dispatches branded clinical HTML emails (Resend / SMTP / built-in RFC-2822 Sandbox Preview) + printable cross-branch reports |
-| **Simultaneous employee edits overwriting data** | Optimistic Concurrency Control (`version` integer column) returning `409 OPTIMISTIC_LOCK_CONFLICT` with the latest server snapshot & UI conflict resolution banner, backed by an append-only `AuditLog` capturing before/after JSON diffs and `X-Request-Id` |
-| **Financial & billing discrepancies** | Integer-cent (`*Cents`) financial ledger with row-locked invoice mutations, authorized discounts, partial payments, overpayment blocking, audited refunds with over-refund protection, and idempotent payment/refund retries |
-| **Cross-branch patient re-registration** | Unified Master Patient Index (`PatientProfile`) with global `UHID` and unique normalized `phone` / `nationalId` deduplication shared across Downtown (`DTN`), Northside (`NSD`), and Westgate (`WGT`) |
-| **Privacy & unauthorized access** | JWT access tokens + rotating hashed `httpOnly` refresh cookies (with reuse detection), strict 7-role server-side RBAC, branch-scoping guards, IDOR ownership checks, Zod request validation, Helmet, and rate limiting |
-
----
+| **Double-booked appointment slots** | PostgreSQL row-level lock (`SELECT ... FOR UPDATE`) paired with custom partial unique index `uq_active_doctor_slot` on `(doctor_id, slot_start)` for active statuses, plus `Idempotency-Key` middleware so retries never duplicate bookings. |
+| **Sudden doctor schedule emergencies** | Atomic override transaction blocks the schedule window, moves affected bookings to `RESCHEDULE_REQUIRED`, enqueues patient and reception alerts in `NotificationOutbox`, writes `AuditLog`, and populates Reception's Recovery Queue. |
+| **Waiting-room congestion & missed turns** | Concurrency-safe daily serial counter (`INSERT ... ON CONFLICT DO UPDATE RETURNING`) feeds the PHI-masked `/queue-board` TV display and patients' live mobile tracker with rolling dynamic ETAs. |
+| **Untracked lab samples & undelivered reports** | Four-Eyes diagnostic pipeline (`ORDERED -> SAMPLE_COLLECTED -> PROCESSING -> PENDING_REVIEW -> APPROVED`). `LAB_TECH` cannot self-approve (`403`); `PATHOLOGIST` signs with a SHA-256 integrity hash, unlocking cross-branch printable reports and triggering HTML email delivery. |
+| **Unverified cash/card payments & ledger drift** | Integer-cent ledger (`*Cents`) protected by a mandatory two-phase pre-payment verification gate (`POST /verify-payment` verifies patient UHID, unique voucher code, high-value cash RBAC at $200+, and optimistic version before issuing a 5-minute HMAC-SHA256 `verificationToken`). |
+| **Simultaneous employee edits** | Optimistic Concurrency Control (`version`) rejects stale writes with `409 OPTIMISTIC_LOCK_CONFLICT` carrying the latest server snapshot, and logs both `UPDATE` and `CONFLICT_REJECTED` entries in the append-only `AuditLog`. |
+| **Cross-branch patient fragmentation** | Unified Master Patient Index (`PatientProfile`) deduplicates patients globally across Downtown (`DTN`), Northside (`NSD`), and Westgate (`WGT`) via `UHID`, normalized phone, and optional National ID. |
+| **Patient privacy & enterprise security** | Row-Level Security (RLS) active across all 20 Supabase tables (0 Security Advisor warnings), HS256 memory-only JWTs, rotating `httpOnly SameSite=None` cookies with reuse revocation, CSRF Origin Guard (`403`), account lockout (`429`), strict PHI role partitioning, and two-step GDPR account deletion. |
 
 ## Tech Stack
 
 - **Frontend (`apps/web`):** Next.js 15 (App Router, TypeScript), Tailwind CSS v4, Socket.IO Client, Recharts, Lucide Icons
-- **Backend (`apps/api`):** Node.js, Express.js (TypeScript), Prisma ORM, Socket.IO, Zod, `bcryptjs`, `jsonwebtoken`, OpenAPI 3.0 / Swagger UI
-- **Database:** PostgreSQL 16+ (Docker Compose included for instant local setup)
-- **Automated Testing:** Vitest + Supertest (unit + real PostgreSQL concurrency, optimistic locking, RBAC/IDOR, billing ledger, and emergency override cascade tests)
+- **Backend (`apps/api`):** Node.js 22, Express.js (TypeScript), Prisma ORM, Socket.IO, Zod, Nodemailer, `bcryptjs`, `jsonwebtoken`, Swagger UI
+- **Database:** Supabase PostgreSQL 17.12 (runtime Transaction Pooler `:6543`, Prisma migrations `:5432`) with Docker Compose PostgreSQL 16 for local dev
+- **Testing & CI:** Vitest, Supertest, GitHub Actions (`ci.yml`, `security.yml`)
 
----
+## Demo Credentials (7 Implemented Roles)
+
+All seeded accounts use the password **`CarePulse@2026`** and support one-click login at [https://carepulse-web-seven.vercel.app/login](https://carepulse-web-seven.vercel.app/login).
+
+| Role | Email | Branch Scope | Recommended Walkthrough |
+| :--- | :--- | :--- | :--- |
+| **Super Admin** | `admin@carepulse.health` | All 3 Branches | Branch Analytics, Audit Trail JSON diffs, Email Outbox Inspector |
+| **Patient** | `patient@carepulse.health` | Unified MPI (`CP-2026-100001`) | Clinical Store checkout, live Queue Tracker, signed Lab Report, Profile Settings |
+| **Receptionist** | `reception.downtown@carepulse.health` | Downtown (`DTN`) | Cross-branch MPI search, booking, queue check-in, Emergency Recovery Queue |
+| **Doctor** | `doctor@carepulse.health` | Downtown & Northside | Live Queue consultation controls, Lab Orders, Emergency Leave Override Cascade |
+| **Lab Technician** | `labtech@carepulse.health` | Downtown (`DTN`) | Sample barcode collection, structured results entry (self-approval blocked `403`) |
+| **Pathologist** | `pathologist@carepulse.health` | Downtown (`DTN`) | Four-Eyes diagnostic review, revision request, SHA-256 digital sign-off |
+| **Finance Admin** | `finance@carepulse.health` | Downtown (`DTN`) | Authorized discounts, 2-step verified payments, audited refunds (PHI isolated) |
 
 ## Local Setup Instructions
 
 ### Prerequisites
-- **Node.js** `>= 20` (tested on Node 24) & **npm**
-- **Docker Desktop** (for one-command PostgreSQL 16 on port `5433`) **OR** any PostgreSQL 16+ database URL (e.g., local PostgreSQL, Neon, or Supabase)
+- Node.js `>= 20` and npm
+- Docker Desktop (for local PostgreSQL 16 on port `5433`) or any PostgreSQL 16+ URL (Supabase / Neon / local)
 
-### 1. Clone & Install Dependencies
+### 1. Clone and Install
 ```bash
 git clone https://github.com/DigontaDas/CarePulse.git carepulse
 cd carepulse
@@ -63,93 +122,64 @@ npm install
 ```
 
 ### 2. Configure Environment Files
-Copy the sample env files:
 ```bash
-# Backend
 cp apps/api/.env.example apps/api/.env
-
-# Frontend
 cp apps/web/.env.example apps/web/.env.local
 ```
-> If you are using a hosted PostgreSQL database (Neon/Supabase) or a local PostgreSQL instance on port `5432`, update `DATABASE_URL` inside `apps/api/.env`.
+Update `DATABASE_URL` in `apps/api/.env` if connecting to Supabase or an external PostgreSQL instance.
 
-### 3. Start PostgreSQL & Run Migrations + Fictional Seed
-If using Docker Compose (maps PostgreSQL 16 to port `5433` to avoid colliding with local port `5432`):
+### 3. Start PostgreSQL, Migrate, and Seed
 ```bash
 docker compose up -d
-```
-Apply Prisma migrations (including the custom PostgreSQL partial unique index) and seed realistic multi-branch data:
-```bash
 npm run db:generate
 npm run db:deploy
 npm run db:seed
 ```
 
-### 4. Start API & Web Servers
-Open two terminals (or run in separate panes):
+### 4. Start Backend and Frontend Servers
 ```bash
-# Terminal 1 — Express API + Socket.IO + Swagger (http://localhost:4000)
+# Terminal 1: Express API, Socket.IO & Swagger (http://localhost:4000)
 npm run dev:api
 
-# Terminal 2 — Next.js Clinical Workspace (http://localhost:3000)
+# Terminal 2: Next.js Clinical Workspace (http://localhost:3000)
 npm run dev:web
 ```
 
-- **Web App:** `http://localhost:3000`
-- **Public Waiting-Room Live Queue TV Board:** `http://localhost:3000/queue-board`
-- **Interactive Swagger API Docs:** `http://localhost:4000/api/docs`
-- **Raw OpenAPI 3.0 Spec (Postman-importable):** `http://localhost:4000/api/docs.json`
-- **Health Check:** `http://localhost:4000/api/health`
+- Web App: `http://localhost:3000`
+- Waiting-Room Queue TV Board: `http://localhost:3000/queue-board`
+- Interactive Swagger UI: `http://localhost:4000/api/docs`
+- OpenAPI 3.0.3 JSON: `http://localhost:4000/api/docs.json`
+- Health Probe: `http://localhost:4000/api/health`
 
----
-
-## Demo Credentials (7 Implemented Roles)
-
-All seeded demo accounts use the password **`CarePulse@2026`** (and can also be launched with a single click from the `/login` Role Evaluator):
-
-| Role | Email | Branch Scope | Recommended Walkthrough |
-| :--- | :--- | :--- | :--- |
-| **Super Admin** | `admin@carepulse.health` | All 3 Branches | View Branch Analytics, Audit Trail JSON diffs, and Transactional Outbox Inspector |
-| **Patient** | `patient@carepulse.health` | Unified MPI (`CP-2026-100001`) | Check live personal Queue Tracker (`Serial #3`), book a slot, view & print approved Lipid Panel report |
-| **Receptionist** | `reception.downtown@carepulse.health` | Downtown (`DTN`) | Register/search cross-branch MPI patients, check patients into Live Queue, manage Emergency Recovery Queue, collect partial payments |
-| **Doctor** | `doctor@carepulse.health` | Downtown & Northside | Call/start/complete consultations on Live Queue, order diagnostic lab tests, trigger an Emergency Leave Override Cascade |
-| **Lab Technician** | `labtech@carepulse.health` | Downtown (`DTN`) | Collect sample barcode (`LAB-2026-0004`), enter structured HbA1c results (`LAB-2026-0003`) & route to Pathologist |
-| **Pathologist** | `pathologist@carepulse.health` | Downtown (`DTN`) | Review `PENDING_REVIEW` CBC order (`LAB-2026-0002`), request revision or digitally sign & publish (SHA-256) |
-| **Finance Admin** | `finance@carepulse.health` | Downtown (`DTN`) | Apply authorized discounts, collect partial payments, and issue audited refunds on the integer-cent ledger |
-
----
+### Optional Live Email Delivery
+By default, CarePulse delivers clinical alerts through the Transactional Outbox using a built-in Nodemailer RFC-2822 HTML Sandbox Preview (viewable safely inside the Inbox and Email Outbox panels). To dispatch live external emails, configure either option in `apps/api/.env` or Vercel environment variables:
+- **Resend API:** `RESEND_API_KEY` and `SMTP_FROM`
+- **SMTP Provider:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`
 
 ## Running Automated Tests
 
-Ensure PostgreSQL is running, migrations are deployed, and seed data is loaded (`npm run db:deploy && npm run db:seed`), then run:
+Ensure PostgreSQL is running, migrations are deployed, and seed data is loaded, then run:
 
 ```bash
 npm test
 ```
 
-### What the Test Suite Proves
-1. **`tests/unit.domain.test.ts`** — Pure unit tests for financial status derivation, phone normalization, PHI name masking, SHA-256 report digest integrity, and PostgreSQL unique constraint translation.
-2. **`tests/concurrency.appointment.test.ts`** — Fires **5 parallel booking requests (`Promise.all`)** for the exact same doctor slot and asserts **exactly 1 succeeds (`201`)** while **4 fail (`409 SLOT_ALREADY_BOOKED`)**, verifies cancellation releases the slot via the partial unique index, and verifies `Idempotency-Key` safe replay (`X-Idempotency-Replayed: true`).
-3. **`tests/concurrency.optimistic-lock.test.ts`** — Simulates two employees editing the same patient at version `V` simultaneously; asserts one succeeds (`v+1`), the second fails with `409 OPTIMISTIC_LOCK_CONFLICT` carrying the latest server snapshot, and verifies both `UPDATE` and `CONFLICT_REJECTED` entries appear in `AuditLog`.
-4. **`tests/lab.workflow-rbac.test.ts`** — Verifies the full Four-Eyes sample lifecycle, blocks Lab Tech self-approval (`403`), blocks patients from viewing unpublished drafts (`403 REPORT_NOT_PUBLISHED`), blocks cross-patient IDOR access (`403 IDOR_BLOCKED`), and verifies Pathologist SHA-256 sign-off unlocks the report.
-5. **`tests/billing.ledger.test.ts`** — Verifies server-side integer-cent arithmetic, discount validation, partial payments, idempotent payment replay, overpayment rejection (`400 OVERPAYMENT_BLOCKED`), RBAC refund restriction (`403`), over-refund rejection (`400 OVER_REFUND_BLOCKED`), and audited refunds.
-6. **`tests/emergency.override-cascade.test.ts`** — Verifies atomic emergency leave cascade: flags overlapping bookings `RESCHEDULE_REQUIRED`, writes `SCHEDULE_OVERRIDE_ALERT` outbox notifications, logs `OVERRIDE_CASCADE` audit entry, and blocks new bookings inside the window (`409 DOCTOR_UNAVAILABLE_OVERRIDE`).
-7. **`tests/security.rbac-audit.test.ts`** — Verifies OWASP security controls: unauthenticated blocks (`401`), strict Helmet CSP & `Cache-Control: no-store` PHI headers, public doctor PII redaction, cross-branch isolation (`403 CROSS_BRANCH_DENIED`), least-privilege role partitioning across billing & clinical lab endpoints, and patient privilege escalation blocks (`403`).
-8. **`tests/notifications.email-outbox.test.ts`** — Verifies branded clinical HTML email rendering, strict XSS escaping, Transactional Outbox email dispatch (`PENDING → SENT` with `Message-ID` & `htmlPreview`), transport status inspection, and open-relay protection (`403` for non-admin external recipients).
-9. **`tests/commerce-and-profile.test.ts`** — Verifies server-authoritative preventive bundle checkout (`10%–15%` savings, `LabOrder` creation, `PAID` invoice, `Idempotency-Key` replay), patient invoice self-pay IDOR protection (`403 IDOR_BLOCKED`), two-step verified profile deletion (`DELETE MY ACCOUNT` phrase + password verification + PII anonymization + slot release), and sole Super Admin lockout protection (`400 LAST_ADMIN_PROTECTED`).
+| Test Suite | Tests | Verified Guarantees |
+| :--- | :---: | :--- |
+| `tests/unit.domain.test.ts` | 5 | Ledger math, phone normalization, PHI masking, SHA-256 digest integrity, PostgreSQL error mapping |
+| `tests/concurrency.appointment.test.ts` | 1 | 5-way parallel slot booking race (`1x 201`, `4x 409`), cancel-to-rebook, `Idempotency-Key` replay |
+| `tests/concurrency.optimistic-lock.test.ts` | 1 | Concurrent edit rejection (`409 OPTIMISTIC_LOCK_CONFLICT`) with persistent `CONFLICT_REJECTED` audit log |
+| `tests/lab.workflow-rbac.test.ts` | 1 | Barcode custody, `LAB_TECH` sign-off block (`403`), draft/IDOR block (`403`), Pathologist SHA-256 sign-off |
+| `tests/billing.ledger.test.ts` | 1 | 2-phase HMAC payment verification, UHID mismatch block, duplicate voucher block (`409`), $200+ cash RBAC (`403`), overpayment/over-refund blocks |
+| `tests/emergency.override-cascade.test.ts` | 1 | Atomic override cascade flagging bookings, blocking slots (`409`), enqueuing notifications, logging `OVERRIDE_CASCADE` |
+| `tests/security.rbac-audit.test.ts` | 3 | `401` auth gates, CSP & `no-store` PHI headers, PII redaction, cross-branch `403`, CSRF Origin block (`403`), sanitizer |
+| `tests/notifications.email-outbox.test.ts` | 2 | Clinical HTML email XSS escaping, Outbox dispatch (`PENDING -> SENT`), open-relay abuse block (`403`) |
+| `tests/commerce-and-profile.test.ts` | 2 | Verified bundle checkout (`10%` to `15%` savings + idempotency), IDOR self-pay block (`403`), 2-step deletion + sole Super Admin guard |
 
-### Email Notifications Configuration (Optional Live Delivery)
-Out of the box, CarePulse dispatches clinical emails through the **Transactional Outbox** using a built-in **Nodemailer RFC-2822 Sandbox Preview** (viewable right inside the **Inbox → Preview Email** or **Audit & Email Outbox** panel). To deliver live emails to real inboxes, add either of these to `apps/api/.env` (or Vercel environment variables):
-- **Resend API:** `RESEND_API_KEY="re_..."` + `SMTP_FROM="CarePulse Alerts <alerts@yourdomain.com>"`
-- **Any SMTP Provider (Gmail App Password, Brevo, Mailgun, SES):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
+## Database Schema & Entity Relationship Diagram (ERD)
 
----
-
-## API Docs & Database Schema (ERD)
-
-- **Live Swagger UI:** https://carepulse-api.vercel.app/api/docs (local: `http://localhost:4000/api/docs`)
-- **OpenAPI 3.0.3 JSON (Postman-importable):** https://carepulse-api.vercel.app/api/docs.json
 - **Prisma Schema:** [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma)
+- **Live Swagger API Docs:** [https://carepulse-api.vercel.app/api/docs](https://carepulse-api.vercel.app/api/docs)
 
 ```mermaid
 erDiagram
