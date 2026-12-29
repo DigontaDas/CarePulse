@@ -4,7 +4,7 @@ import type { Gender } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { signAccessToken, type AuthUser } from '../../middleware/auth.js';
-import { BadRequestError, ConflictError, UnauthorizedError } from '../../utils/errors.js';
+import { AppError, BadRequestError, ConflictError, UnauthorizedError } from '../../utils/errors.js';
 import { generateUhid, normalizePhone, sha256Hex } from '../../utils/codes.js';
 import { writeAuditLog } from '../audit/audit.service.js';
 
@@ -53,20 +53,72 @@ async function issueTokenPair(userId: string) {
   return { authUser, accessToken, rawRefreshToken, expiresAt };
 }
 
-export async function loginWithEmailPassword(email: string, password: string) {
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
+const failedLoginTracker = new Map<string, { attempts: number; lockedUntil: number }>();
+
+function assertNotBruteForceLocked(normalizedEmail: string): void {
+  if (env.NODE_ENV === 'test') return;
+  const entry = failedLoginTracker.get(normalizedEmail);
+  if (entry && entry.lockedUntil > Date.now()) {
+    const remainingSec = Math.ceil((entry.lockedUntil - Date.now()) / 1000);
+    throw new AppError(
+      429,
+      'ACCOUNT_TEMPORARILY_LOCKED',
+      `Too many failed sign-in attempts for this account. Try again in ${remainingSec} seconds.`
+    );
+  }
+}
+
+function recordFailedLogin(normalizedEmail: string): boolean {
+  if (env.NODE_ENV === 'test') return false;
+  const current = failedLoginTracker.get(normalizedEmail);
+  const attempts = (current && current.lockedUntil <= Date.now() ? 0 : current?.attempts ?? 0) + 1;
+  const locked = attempts >= MAX_FAILED_LOGIN_ATTEMPTS;
+  failedLoginTracker.set(normalizedEmail, {
+    attempts,
+    lockedUntil: locked ? Date.now() + LOGIN_LOCKOUT_MS : 0,
+  });
+  return locked;
+}
+
+export async function loginWithEmailPassword(
+  email: string,
+  password: string,
+  meta?: { requestId?: string; ipAddress?: string }
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  assertNotBruteForceLocked(normalizedEmail);
+
   const user = await prisma.user.findUnique({
-    where: { email: email.trim().toLowerCase() },
+    where: { email: normalizedEmail },
   });
   if (!user || !user.isActive) {
     await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+    recordFailedLogin(normalizedEmail);
     throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
   }
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
+    const locked = recordFailedLogin(normalizedEmail);
+    await writeAuditLog(prisma, {
+      actorId: user.id,
+      actorRole: user.role,
+      branchId: user.branchId,
+      entityType: 'User',
+      entityId: user.id,
+      action: locked ? 'ACCOUNT_LOCKED' : 'LOGIN_FAILED',
+      reason: locked
+        ? 'Account temporarily locked after 5 consecutive failed sign-in attempts'
+        : 'Invalid password submitted during login',
+      requestId: meta?.requestId,
+      ipAddress: meta?.ipAddress,
+    }).catch(() => {});
     throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
   }
 
+  failedLoginTracker.delete(normalizedEmail);
   return issueTokenPair(user.id);
 }
 
@@ -186,6 +238,14 @@ export async function rotateRefreshToken(rawToken: string) {
       where: { userId: stored.userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await writeAuditLog(prisma, {
+      actorId: stored.userId,
+      actorRole: 'SECURITY_SYSTEM',
+      entityType: 'RefreshToken',
+      entityId: stored.id,
+      action: 'TOKEN_REUSE_DETECTED',
+      reason: 'Revoked refresh token replayed — revoked all active sessions for user',
+    }).catch(() => {});
     throw new UnauthorizedError('Refresh token reuse detected. Please sign in again.', 'TOKEN_REUSE_DETECTED');
   }
 

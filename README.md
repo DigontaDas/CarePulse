@@ -4,7 +4,7 @@
 [![Security Hygiene](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/security.yml/badge.svg)](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/security.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-04392C?style=flat-square)
 ![Express + Prisma](https://img.shields.io/badge/Express%20%2B%20Prisma-PostgreSQL%2017-0E7490?style=flat-square)
-![Tests](https://img.shields.io/badge/Vitest-9%20Suites%20%7C%2016%20Passed-16A34A?style=flat-square)
+![Tests](https://img.shields.io/badge/Vitest-9%20Suites%20%7C%2017%20Passed-16A34A?style=flat-square)
 
 **CarePulse** is a full-stack, transaction-safe multi-branch healthcare and diagnostic center operations platform built to eliminate double-booked appointments, waiting-room chaos, untracked diagnostic samples, manual accounting errors, silent concurrent record overwrites, and fragmented cross-branch patient data.
 
@@ -134,6 +134,7 @@ Out of the box, CarePulse dispatches clinical emails through the **Transactional
 
 ## Architecture, Governance & Submission Documentation
 
+- **[End-to-End System & Business Workflow Guide](docs/WORKFLOW_GUIDE.md)**
 - **[Entity Relationship Diagram & Indexing Guide](docs/ERD.md)**
 - **[Submission Explanation (Google Doc Ready)](docs/SUBMISSION_DOC.md)**
 - **[Cloud Deployment Guide (Vercel + Render + Supabase)](docs/DEPLOYMENT.md)**

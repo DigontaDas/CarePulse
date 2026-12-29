@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/prisma.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
+import { sensitiveWriteRateLimiter } from '../../middleware/rateLimiter.js';
 import { asyncHandler } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
 import { ForbiddenError, NotFoundError } from '../../utils/errors.js';
@@ -42,6 +43,7 @@ notificationsRouter.get(
 notificationsRouter.post(
   '/test-email',
   requireAuth,
+  sensitiveWriteRateLimiter,
   validate({ body: testEmailSchema }),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof testEmailSchema>;

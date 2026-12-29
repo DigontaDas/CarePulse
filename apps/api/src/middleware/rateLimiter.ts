@@ -28,3 +28,17 @@ export const authRateLimiter = rateLimit({
     },
   },
 });
+
+export const sensitiveWriteRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 40,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+  message: {
+    error: {
+      code: 'SENSITIVE_ACTION_RATE_LIMITED',
+      message: 'Too many checkout, payment, or email requests in a short window. Please wait briefly.',
+    },
+  },
+});
