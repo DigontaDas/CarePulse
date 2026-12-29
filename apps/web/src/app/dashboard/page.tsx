@@ -7,7 +7,24 @@ import { ApiError, apiRequest } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import type { AnalyticsOverview, Appointment, Invoice, LabOrder, LiveQueueGroup } from '@/lib/types';
 import { StatusBadge, formatCents, formatUtcDateTime } from '@/components/StatusBadge';
-import { AnimatedCheckmark, OdometerNumber, SkeletonRows, SlidingTabs } from '@/components/CraftPrimitives';
+import {
+  AnimatedCheckmark,
+  AvatarFanOut,
+  DepthCarousel,
+  OdometerNumber,
+  ProgressActionButton,
+  SkeletonRows,
+  SlidingTabs,
+  TextDecode,
+} from '@/components/CraftPrimitives';
+
+const ON_DUTY_CLINICIANS = [
+  { initials: 'AT', name: 'Dr. Aris Thorne', role: 'Cardiology · DTN/NSD', accentBg: 'bg-[#312E81]' },
+  { initials: 'AP', name: 'Dr. Ananya Patel', role: 'Internal Medicine · DTN/WGT', accentBg: 'bg-[#0E7490]' },
+  { initials: 'MC', name: 'Dr. Marcus Chen', role: 'Endocrinology · NSD/DTN', accentBg: 'bg-[#C2410C]' },
+  { initials: 'CS', name: 'Dr. Clara Santos', role: 'Pediatrics · WGT/NSD', accentBg: 'bg-[#0F766E]' },
+  { initials: 'HL', name: 'Dr. Henrik Lindholm', role: 'Lead Pathologist · DTN', accentBg: 'bg-[#1E293B]' },
+];
 
 interface MyQueueCard {
   id: string;
@@ -280,11 +297,11 @@ export default function DashboardHomePage() {
                   return (
                     <div
                       key={q.id}
-                      className="overflow-hidden rounded-2xl border border-[#0c3f33] bg-[#03261d] p-6 text-white shadow-sm"
+                      className="overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1320] p-6 text-white shadow-sm"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-cyan-200">
-                          <span className="h-2 w-2 rounded-full bg-emerald-400 live-pulse" />
+                        <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-sky-300">
+                          <span className={`h-2 w-2 rounded-full ${q.status === 'CALLED' ? 'bg-[#E5482B] call-beacon' : 'bg-sky-400 live-pulse'}`} />
                           Live Queue · {q.branch.name} ({q.branch.code})
                         </span>
                         <StatusBadge status={q.status} />
@@ -520,18 +537,20 @@ export default function DashboardHomePage() {
 
   return (
     <div className="space-y-6">
-      {/* Executive Header + Interactive Branch Scope Switcher */}
+      {/* Executive Header + Interactive Branch Scope Switcher + Clinical Team Avatar Fan-Out */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
-            {user.role.replace(/_/g, ' ')} · Live Operations
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0e7490]">
+              <TextDecode text={`${user.role.replace(/_/g, ' ')} · LIVE OPERATIONS`} />
+            </span>
           </div>
-          <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight text-[#04392C]">
+          <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight text-ink">
             Clinical Command Center
           </h1>
-          <p className="mt-1 max-w-[58ch] text-sm text-ink-muted">
-            Real-time multi-branch scheduling, queue flow, laboratory sign-offs, and revenue ledger in one surface.
-          </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-4">
+            <AvatarFanOut items={ON_DUTY_CLINICIANS} caption="5 specialists & lead pathologist on roster" />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -546,7 +565,7 @@ export default function DashboardHomePage() {
           <button
             type="button"
             onClick={() => loadData()}
-            className="rounded-xl border border-border bg-white px-3.5 py-2 font-mono text-[11px] font-semibold text-ink transition hover:border-[#04392C]/40 hover:bg-[#F5F7F5]"
+            className="rounded-xl border border-border bg-white px-3.5 py-2 font-mono text-[11px] font-semibold text-ink transition hover:border-slate-400 hover:bg-surface-subtle"
           >
             {lastSyncedAt ? `Sync · ${lastSyncedAt}` : 'Refresh'}
           </button>
@@ -600,8 +619,8 @@ export default function DashboardHomePage() {
       {/* Asymmetric Executive Telemetry Strip (Zero Decorative Icon Boxes) */}
       {analytics && (
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Left Hero Telemetry Panel (Dark Forest Slate) */}
-          <div className="flex flex-col justify-between rounded-2xl border border-[#0c3f33] bg-[#03261d] p-6 text-white shadow-sm lg:col-span-5">
+          {/* Left Hero Telemetry Panel (Midnight Obsidian — Zero Generic Green) */}
+          <div className="stagger-card flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0B1320] p-6 text-white shadow-sm lg:col-span-5">
             {isFinancialHero ? (
               <>
                 <div className="flex items-center justify-between">
@@ -776,44 +795,108 @@ export default function DashboardHomePage() {
         </div>
       )}
 
-      {/* Interactive Multi-Branch Performance Matrix (Click Any Row to Filter!) */}
+      {/* Interactive Multi-Branch Performance Matrix (Mobile 3D Depth Carousel + Desktop Clickable Rows) */}
       {analytics && analytics.branchBreakdown.length > 1 && (
         <section className="overflow-hidden rounded-2xl border border-border bg-white shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4 sm:px-6">
             <div>
               <h2 className="font-display text-base font-bold text-ink">Branch Telemetry Matrix</h2>
               <p className="text-xs text-ink-muted">
                 {user.role === 'SUPER_ADMIN'
-                  ? 'Click any branch row to focus live operational streams below.'
+                  ? 'Swipe on mobile or click any branch to focus live streams below.'
                   : 'Live branch-by-branch throughput and financial distribution.'}
               </p>
             </div>
-            <Link href="/dashboard/analytics" className="text-xs font-semibold text-[#04392C] hover:underline">
+            <Link href="/dashboard/analytics" className="text-xs font-semibold text-[#0e7490] hover:underline">
               Full Analytics &amp; Charts →
             </Link>
           </div>
-          <div className="divide-y divide-border">
+
+          {/* Mobile 3D Depth Snap Carousel */}
+          <div className="p-4 md:hidden">
+            <DepthCarousel>
+              {analytics.branchBreakdown.map((b) => {
+                const revPct = Math.round((b.netRevenueCents / maxBranchRev) * 100);
+                const isSelected = branchFilter === b.branchId;
+                const accentTop =
+                  b.code === 'DTN'
+                    ? 'border-t-[#4F46E5]'
+                    : b.code === 'NSD'
+                    ? 'border-t-[#0EA5E9]'
+                    : 'border-t-[#EA580C]';
+                return (
+                  <button
+                    key={b.branchId}
+                    type="button"
+                    onClick={() => user.role === 'SUPER_ADMIN' && setBranchFilter(isSelected ? '' : b.branchId)}
+                    className={`w-full rounded-2xl border border-t-4 border-border bg-surface p-4 text-left shadow-xs ${accentTop} ${
+                      isSelected ? 'ring-2 ring-[#0F172A]/25' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="rounded bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {b.code}
+                      </span>
+                      <span className="font-mono text-xs font-bold text-emerald-ok">
+                        {formatCents(b.netRevenueCents)}
+                      </span>
+                    </div>
+                    <div className="mt-2 font-display text-base font-bold text-ink">{b.name}</div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-subtle">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#4F46E5] to-[#0EA5E9]"
+                        style={{ width: `${Math.max(10, revPct)}%` }}
+                      />
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-2.5 font-mono text-[10px]">
+                      <div>
+                        <div className="text-ink-muted">QUEUE</div>
+                        <div className="font-bold text-ink">{b.activeQueueWaiting}</div>
+                      </div>
+                      <div>
+                        <div className="text-ink-muted">LAB REV</div>
+                        <div className="font-bold text-amber-alert">{b.labPendingReview}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-ink-muted">AR DUE</div>
+                        <div className="font-bold text-crimson">{formatCents(b.outstandingCents)}</div>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </DepthCarousel>
+          </div>
+
+          {/* Desktop Architectural Matrix */}
+          <div className="hidden divide-y divide-border md:block">
             {analytics.branchBreakdown.map((b) => {
               const revPct = Math.round((b.netRevenueCents / maxBranchRev) * 100);
               const isSelected = branchFilter === b.branchId;
               const clickable = user.role === 'SUPER_ADMIN';
+              const badgeColor =
+                b.code === 'DTN'
+                  ? 'bg-[#312E81]'
+                  : b.code === 'NSD'
+                  ? 'bg-[#0E7490]'
+                  : 'bg-[#C2410C]';
               return (
                 <button
                   key={b.branchId}
                   type="button"
                   disabled={!clickable}
                   onClick={() => clickable && setBranchFilter(isSelected ? '' : b.branchId)}
-                  className={`grid w-full grid-cols-2 items-center gap-4 px-6 py-4 text-left transition sm:grid-cols-12 ${
+                  className={`grid w-full grid-cols-12 items-center gap-4 px-6 py-4 text-left transition ${
                     isSelected
-                      ? 'bg-[#eef6f3]'
+                      ? 'bg-surface-subtle'
                       : clickable
-                      ? 'hover:bg-[#F7F9F8]'
+                      ? 'hover:bg-surface-subtle/50'
                       : 'cursor-default'
                   }`}
                 >
-                  <div className="sm:col-span-3">
+                  <div className="col-span-3">
                     <div className="flex items-center gap-2">
-                      <span className="rounded bg-[#04392C] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                      <span className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold text-white ${badgeColor}`}>
                         {b.code}
                       </span>
                       <span className="truncate font-semibold text-ink">{b.name}</span>
@@ -823,32 +906,32 @@ export default function DashboardHomePage() {
                     </div>
                   </div>
 
-                  <div className="sm:col-span-4">
+                  <div className="col-span-4">
                     <div className="flex items-center justify-between font-mono text-[10px] text-ink-muted">
                       <span>Revenue Share</span>
                       <span className="font-semibold text-emerald-ok">{formatCents(b.netRevenueCents)}</span>
                     </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#e8eeeb]">
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-subtle">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#04392C] to-[#0e7490] transition-all duration-500"
+                        className="h-full rounded-full bg-gradient-to-r from-[#312E81] to-[#0EA5E9] transition-all duration-500"
                         style={{ width: `${Math.max(8, revPct)}%` }}
                       />
                     </div>
                   </div>
 
-                  <div className="font-mono text-xs sm:col-span-2">
+                  <div className="col-span-2 font-mono text-xs">
                     <div className="text-[10px] uppercase text-ink-muted">Queue</div>
                     <div className="font-bold text-ink">{b.activeQueueWaiting} active</div>
                   </div>
 
-                  <div className="font-mono text-xs sm:col-span-2">
+                  <div className="col-span-2 font-mono text-xs">
                     <div className="text-[10px] uppercase text-ink-muted">Lab Review</div>
                     <div className={`font-bold ${b.labPendingReview > 0 ? 'text-amber-alert' : 'text-ink'}`}>
                       {b.labPendingReview} pending
                     </div>
                   </div>
 
-                  <div className="text-right font-mono text-xs sm:col-span-1">
+                  <div className="col-span-1 text-right font-mono text-xs">
                     <div className="text-[10px] uppercase text-ink-muted">AR</div>
                     <div className="font-bold text-crimson">{formatCents(b.outstandingCents)}</div>
                   </div>
@@ -961,29 +1044,27 @@ export default function DashboardHomePage() {
                           {canControlQueue && (
                             <div className="flex items-center gap-2">
                               {entry.status === 'WAITING' && (
-                                <button
-                                  type="button"
-                                  disabled={actionBusyId === entry.id}
+                                <ProgressActionButton
+                                  busy={actionBusyId === entry.id}
+                                  label="Call Next"
+                                  busyLabel="Calling..."
                                   onClick={() => quickQueueTransition(entry.id, 'CALLED')}
-                                  className="rounded-lg bg-[#D94826] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#b8381b] disabled:opacity-50"
-                                >
-                                  {actionBusyId === entry.id ? 'Calling...' : 'Call Next'}
-                                </button>
+                                  className="rounded-lg bg-[#E5482B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#c83b21]"
+                                />
                               )}
                               {entry.status === 'CALLED' && (
-                                <button
-                                  type="button"
-                                  disabled={actionBusyId === entry.id}
+                                <ProgressActionButton
+                                  busy={actionBusyId === entry.id}
+                                  label="Start Consult"
+                                  busyLabel="Starting..."
                                   onClick={() => quickQueueTransition(entry.id, 'IN_CONSULTATION')}
-                                  className="rounded-lg bg-[#04392C] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#065f46] disabled:opacity-50"
-                                >
-                                  {actionBusyId === entry.id ? 'Starting...' : 'Start Consult'}
-                                </button>
+                                  className="rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1e40af]"
+                                />
                               )}
                               {entry.status === 'IN_CONSULTATION' && (
                                 <Link
                                   href="/dashboard/queue"
-                                  className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F5F7F5]"
+                                  className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-subtle"
                                 >
                                   Complete in Console →
                                 </Link>
