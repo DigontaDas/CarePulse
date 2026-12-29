@@ -1,9 +1,16 @@
 import express from 'express';
 import cors from 'cors';
-import helmet from 'helmet';
+import helmetModule, { type HelmetOptions } from 'helmet';
 import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
 import swaggerUi from 'swagger-ui-express';
+
+// Support both ESM default export and CJS namespace interop across NodeNext & Vercel Express builders
+const helmet = (
+  typeof helmetModule === 'function'
+    ? helmetModule
+    : (helmetModule as unknown as { default: (options?: Readonly<HelmetOptions>) => express.RequestHandler }).default
+) as unknown as (options?: Readonly<HelmetOptions>) => express.RequestHandler;
 import { env } from './config/env.js';
 import { prisma } from './config/prisma.js';
 import { swaggerSpec } from './config/swagger.js';
@@ -74,7 +81,7 @@ export function createApp() {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     next();
   });
@@ -84,6 +91,21 @@ export function createApp() {
   }
 
   app.use('/api', apiRateLimiter);
+
+  // Root discovery endpoint for direct browser/monitor visits
+  app.get('/', (_req, res) => {
+    res.json({
+      service: 'carepulse-api',
+      version: '1.0.0',
+      status: 'running',
+      endpoints: {
+        health: '/api/health',
+        docs: '/api/docs',
+        openapi: '/api/docs.json',
+        apiBase: '/api/v1',
+      },
+    });
+  });
 
   // Health probe verifying DB connectivity
   app.get('/api/health', async (_req, res) => {
@@ -105,11 +127,22 @@ export function createApp() {
     }
   });
 
-  // Swagger / OpenAPI Docs
+  // Swagger / OpenAPI Docs (CDN assets ensure full Swagger UI rendering on serverless platforms)
   app.get('/api/docs.json', (_req, res) => {
     res.json(swaggerSpec);
   });
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, { customSiteTitle: 'CarePulse API Docs' }));
+  app.use(
+    '/api/docs',
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec, {
+      customSiteTitle: 'CarePulse API Docs',
+      customCssUrl: 'https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui.min.css',
+      customJs: [
+        'https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui-bundle.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui-standalone-preset.min.js',
+      ],
+    })
+  );
 
   // Domain API v1 routers
   app.use('/api/v1/auth', authRouter);
