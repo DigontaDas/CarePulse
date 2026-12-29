@@ -1,4 +1,4 @@
-# CarePulse — Multi-Branch Healthcare & Diagnostic Center Operations Platform
+# CarePulse - Multi-Branch Healthcare & Diagnostic Center Operations Platform
 
 [![CarePulse CI](https://github.com/DigontaDas/CarePulse/actions/workflows/ci.yml/badge.svg)](https://github.com/DigontaDas/CarePulse/actions/workflows/ci.yml)
 [![Security Hygiene](https://github.com/DigontaDas/CarePulse/actions/workflows/security.yml/badge.svg)](https://github.com/DigontaDas/CarePulse/actions/workflows/security.yml)
