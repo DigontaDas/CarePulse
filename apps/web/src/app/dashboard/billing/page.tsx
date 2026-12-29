@@ -128,11 +128,19 @@ export default function BillingLedgerPage() {
     if (!payTarget || payInvalid) return;
     setBusy(true);
     setFeedback(null);
+    const isPatientSelfPay = user?.role === 'PATIENT';
     try {
-      await apiRequest(`/billing/invoices/${payTarget.id}/payments`, {
+      const endpoint = isPatientSelfPay
+        ? `/billing/invoices/${payTarget.id}/self-pay`
+        : `/billing/invoices/${payTarget.id}/payments`;
+      await apiRequest(endpoint, {
         method: 'POST',
         idempotencyKey: createIdempotencyKey('pay'),
-        body: { amountCents: payCents, method: payMethod, referenceCode: payRef || undefined },
+        body: {
+          amountCents: payCents,
+          method: isPatientSelfPay && payMethod === 'CASH' ? 'CARD' : payMethod,
+          referenceCode: payRef || undefined,
+        },
       });
       setFeedback({
         type: 'ok',
@@ -320,19 +328,20 @@ export default function BillingLedgerPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {canCollect && inv.balanceDueCents > 0 && (
+                    {(canCollect || user?.role === 'PATIENT') && inv.balanceDueCents > 0 && (
                       <button
                         type="button"
                         onClick={() =>
                           openModal(() => {
                             setPayTarget(inv);
                             setPayDollars((inv.balanceDueCents / 100).toFixed(2));
+                            setPayMethod('CARD');
                             setPayRef('');
                           })
                         }
-                        className="rounded-lg bg-[#04392C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#065f46]"
+                        className="rounded-lg bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                       >
-                        Collect Payment
+                        {user?.role === 'PATIENT' ? 'Pay Online Now' : 'Collect Payment'}
                       </button>
                     )}
                     {isFinance && inv.status !== 'REFUNDED' && (

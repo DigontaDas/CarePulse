@@ -150,4 +150,39 @@ describe('Security — OWASP Access Control, Cross-Branch Isolation & HTTP Heade
       .set('Authorization', `Bearer ${patient.token}`);
     expect(patAnalytics.status).toBe(403);
   });
+
+  it('enforces CSRF Origin rejection, strong password policy, and prototype/null-byte sanitization', async () => {
+    // 1. CSRF Origin guard rejects cross-site mutating requests
+    const csrfBlocked = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', 'https://evil-phishing.example');
+    expect(csrfBlocked.status).toBe(403);
+    expect(csrfBlocked.body.error.code).toBe('CSRF_ORIGIN_REJECTED');
+
+    // 2. Weak password rejected during patient registration (must contain upper, lower, digit, symbol)
+    const weakPwRes = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'weakpw@carepulse.health',
+        password: 'password123',
+        fullName: 'Weak Password User',
+        phone: '+15559990001',
+        dateOfBirth: '1990-01-01',
+        gender: 'OTHER',
+        branchId: 'invalid-branch',
+      });
+    expect(weakPwRes.status).toBe(400);
+    expect(weakPwRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    // 3. Prototype pollution keys and null bytes do not crash or poison Object.prototype
+    const sanitizeRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({
+        email: 'admin@carepulse.health\u0000',
+        password: 'WrongPassword1!',
+        __proto__: { polluted: true },
+      });
+    expect(sanitizeRes.status).toBe(401);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });

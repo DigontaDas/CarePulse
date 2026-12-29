@@ -9,6 +9,8 @@ import { prisma } from './config/prisma.js';
 import { swaggerSpec } from './config/swagger.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { apiRateLimiter } from './middleware/rateLimiter.js';
+import { csrfOriginGuard } from './middleware/csrfGuard.js';
+import { sanitizeInputMiddleware } from './middleware/sanitize.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { branchesRouter } from './modules/branches/branches.routes.js';
@@ -64,12 +66,16 @@ export function createApp() {
   );
   app.use(express.json({ limit: '256kb' }));
   app.use(cookieParser());
+  app.use(csrfOriginGuard);
+  app.use(sanitizeInputMiddleware);
 
   // Prevent browser/proxy disk caching of PHI and financial responses
   app.use('/api/v1', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     next();
   });
 

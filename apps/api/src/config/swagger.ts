@@ -83,6 +83,8 @@ export const swaggerSpec = {
     },
     '/auth/me': {
       get: { tags: ['Auth'], summary: 'Fetch authenticated user profile with branch/patient/doctor context', responses: { 200: { description: 'User profile' } } },
+      patch: { tags: ['Auth'], summary: 'Update own profile name or contact phone', responses: { 200: { description: 'Updated profile' } } },
+      delete: { tags: ['Auth'], summary: 'Two-step confirmed profile deletion (password + "DELETE MY ACCOUNT" phrase, PII anonymization, slot release, last-admin protection)', responses: { 200: { description: 'Account deleted & anonymized' }, 400: { description: 'Confirmation mismatch or sole Super Admin protected' }, 401: { description: 'Invalid password' } } },
     },
     '/branches': {
       get: { tags: ['Branches'], security: [], summary: 'List active healthcare branches', responses: { 200: { description: 'Branch list' } } },
@@ -168,6 +170,15 @@ export const swaggerSpec = {
     '/lab/orders/{id}/report': {
       get: { tags: ['Diagnostic Lab'], summary: 'Fetch signed diagnostic clinical report (IDOR + publication gated)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Signed report' }, 403: { description: 'Unpublished or unauthorized' } } },
     },
+    '/billing/packages': {
+      get: { tags: ['Billing Ledger'], security: [], summary: 'List diagnostic panels and curated preventive health packages with server-computed bundle savings', responses: { 200: { description: 'Packages and test catalog' } } },
+    },
+    '/billing/self-checkout': {
+      post: { tags: ['Billing Ledger'], summary: 'Transactional self-service checkout creating lab orders, invoice, optional instant payment, and email receipt', parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Order & receipt created' } } },
+    },
+    '/billing/invoices/{id}/self-pay': {
+      post: { tags: ['Billing Ledger'], summary: 'Patient online self-payment on their own unpaid invoice (IDOR-safe, row-locked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Payment posted' }, 403: { description: 'IDOR blocked' } } },
+    },
     '/billing/invoices': {
       get: { tags: ['Billing Ledger'], summary: 'List invoices with line items and payment/refund ledger', responses: { 200: { description: 'Invoices' } } },
       post: { tags: ['Billing Ledger'], summary: 'Create invoice with server-computed integer-cent totals', responses: { 201: { description: 'Invoice created' } } },
@@ -182,7 +193,32 @@ export const swaggerSpec = {
       post: { tags: ['Billing Ledger'], summary: 'Record audited partial or full refund (FINANCE_ADMIN, over-refund blocked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Refund recorded' } } },
     },
     '/notifications': {
-      get: { tags: ['Notifications & Outbox'], summary: 'Fetch user notification inbox', responses: { 200: { description: 'Notifications' } } },
+      get: { tags: ['Notifications & Outbox'], summary: 'Fetch user notification inbox (includes rendered email delivery metadata)', responses: { 200: { description: 'Notifications' } } },
+    },
+    '/notifications/email-status': {
+      get: { tags: ['Notifications & Outbox'], summary: 'Inspect active clinical email transport mode (resend, smtp, or sandbox-preview)', responses: { 200: { description: 'Transport status' } } },
+    },
+    '/notifications/test-email': {
+      post: {
+        tags: ['Notifications & Outbox'],
+        summary: 'Dispatch a live clinical email through the Transactional Outbox (Resend / SMTP / RFC-2822 Sandbox Preview)',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  recipientEmail: { type: 'string', example: 'admin@carepulse.health' },
+                  subject: { type: 'string', example: 'CarePulse Email Notification Verification' },
+                  message: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: 'Email queued, dispatched, and delivery metadata returned' }, 403: { description: 'Open-relay prevented for non-Super Admin external target' } },
+      },
     },
     '/notifications/outbox': {
       get: { tags: ['Notifications & Outbox'], summary: 'Inspect Transactional Outbox delivery statuses across branches', responses: { 200: { description: 'Outbox records' } } },

@@ -7,11 +7,13 @@ import { asyncHandler } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
 import { UnauthorizedError } from '../../utils/errors.js';
 import {
+  deleteMyAccount,
   getFullUserProfile,
   loginWithEmailPassword,
   registerPatientSelfService,
   revokeRefreshToken,
   rotateRefreshToken,
+  updateMyProfile,
 } from './auth.service.js';
 
 export const authRouter = Router();
@@ -38,13 +40,22 @@ function setRefreshCookie(res: Response, token: string, expiresAt: Date) {
 }
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
+  email: z.string().email().max(180),
+  password: z.string().min(6).max(128),
 });
 
+const strongPasswordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(128, 'Password must not exceed 128 characters')
+  .refine(
+    (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /\d/.test(pw) && /[^A-Za-z0-9]/.test(pw),
+    'Password must include uppercase, lowercase, a number, and a special character'
+  );
+
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  email: z.string().email().max(180),
+  password: strongPasswordSchema,
   fullName: z.string().min(2).max(120),
   phone: z.string().min(7).max(24),
   dateOfBirth: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date of birth'),
@@ -61,7 +72,10 @@ authRouter.post(
   validate({ body: loginSchema }),
   asyncHandler(async (req, res) => {
     const { email, password } = req.body as z.infer<typeof loginSchema>;
-    const result = await loginWithEmailPassword(email, password);
+    const result = await loginWithEmailPassword(email, password, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
     setRefreshCookie(res, result.rawRefreshToken, result.expiresAt);
     res.json({
       data: {
@@ -148,11 +162,53 @@ authRouter.post(
   })
 );
 
+const updateProfileSchema = z.object({
+  fullName: z.string().min(2).max(120).optional(),
+  phone: z.string().min(7).max(24).optional(),
+});
+
+const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Current password is required'),
+  confirmationPhrase: z.string().min(1, 'Confirmation phrase is required'),
+  reason: z.string().max(300).optional(),
+});
+
 authRouter.get(
   '/me',
   requireAuth,
   asyncHandler(async (req, res) => {
     const profile = await getFullUserProfile(req.user!.id);
     res.json({ data: profile });
+  })
+);
+
+authRouter.patch(
+  '/me',
+  requireAuth,
+  validate({ body: updateProfileSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof updateProfileSchema>;
+    const updated = await updateMyProfile(req.user!.id, body, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
+    res.json({ data: updated });
+  })
+);
+
+// Two-step verified self-service profile deletion (password + "DELETE MY ACCOUNT" phrase)
+authRouter.delete(
+  '/me',
+  requireAuth,
+  authRateLimiter,
+  validate({ body: deleteAccountSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof deleteAccountSchema>;
+    const result = await deleteMyAccount(req.user!.id, body, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
+    clearRefreshCookie(res);
+    res.json({ data: result });
   })
 );

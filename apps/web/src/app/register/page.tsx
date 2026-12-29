@@ -72,12 +72,21 @@ export default function RegisterPage() {
   return (
     <div className="min-h-screen bg-surface-subtle/50 px-4 py-10">
       <div className="mx-auto max-w-xl">
-        <div className="mb-6 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3">
-            <CarePulse3DLogo size="sm" />
-            <span className="font-display text-lg font-extrabold text-[#04392C]">CarePulse</span>
-          </Link>
-          <Link href="/login" className="text-xs font-semibold text-[#04392C] hover:underline">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink shadow-2xs transition hover:border-slate-400 hover:bg-surface-subtle"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Back to Home</span>
+            </Link>
+            <Link href="/" className="hidden items-center gap-2.5 sm:flex">
+              <CarePulse3DLogo size="sm" />
+              <span className="font-display text-lg font-extrabold text-ink">CarePulse</span>
+            </Link>
+          </div>
+          <Link href="/login" className="text-xs font-semibold text-[#0e7490] hover:underline">
             Already registered? Sign In →
           </Link>
         </div>
@@ -122,15 +131,17 @@ export default function RegisterPage() {
 
             <div>
               <label htmlFor="reg-password" className="block text-xs font-semibold text-ink">
-                Password (min 8 chars)
+                Strong Password (8+ chars, A-z, 0-9, symbol)
               </label>
               <input
                 id="reg-password"
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="e.g., CarePulse@2026"
                 className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>

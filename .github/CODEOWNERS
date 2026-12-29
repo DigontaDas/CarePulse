@@ -1,0 +1,19 @@
+# Default repository owner
+* @DigontaDas
+
+# Database schema, migrations, and transactional integrity
+/apps/api/prisma/ @DigontaDas
+
+# Authentication, RBAC, audit logs, and financial ledger
+/apps/api/src/middleware/ @DigontaDas
+/apps/api/src/modules/auth/ @DigontaDas
+/apps/api/src/modules/billing/ @DigontaDas
+/apps/api/src/modules/lab/ @DigontaDas
+/apps/api/src/modules/audit/ @DigontaDas
+
+# Web frontend & design system
+/apps/web/ @DigontaDas
+
+# CI/CD workflows & repository governance
+/.github/ @DigontaDas
+/docs/ @DigontaDas

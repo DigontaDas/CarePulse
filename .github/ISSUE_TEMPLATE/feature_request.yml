@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new healthcare workflow capability, telemetry view, or integration.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Business / Clinical Problem
+      description: What operational bottleneck or patient friction does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Outline the API, database, real-time, or UI behavior expected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: edge_cases
+    attributes:
+      label: Concurrency, RBAC & Privacy Considerations
+      description: Mention any multi-branch isolation, role restrictions, or race conditions to handle.

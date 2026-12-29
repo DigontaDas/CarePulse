@@ -5,17 +5,63 @@ import { prisma } from '../../config/prisma.js';
 import { assertBranchScope, requireAuth, requireRoles } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/errorHandler.js';
 import { idempotencyMiddleware } from '../../middleware/idempotency.js';
+import { sensitiveWriteRateLimiter } from '../../middleware/rateLimiter.js';
 import { validate } from '../../middleware/validate.js';
-import { generateInvoiceNumber } from '../../utils/codes.js';
+import { generateInvoiceNumber, generateLabOrderNumber } from '../../utils/codes.js';
 import {
   BadRequestError,
+  ForbiddenError,
   NotFoundError,
   OptimisticLockError,
 } from '../../utils/errors.js';
 import { writeAuditLog } from '../audit/audit.service.js';
-import { enqueueNotification } from '../notifications/outbox.service.js';
+import { enqueueNotification, processPendingOutboxBatch } from '../notifications/outbox.service.js';
+import { emitLabUpdated } from '../../realtime/socket.js';
 
 export const billingRouter = Router();
+
+const CURATED_PACKAGES = [
+  {
+    code: 'EXEC-FULL',
+    name: 'Executive Full-Body Preventive Panel',
+    tagline: 'Complete blood, metabolic, thyroid, lipid, and liver screening in one blood draw.',
+    testCodes: ['CBC', 'LIPID', 'HBA1C', 'LFT', 'TSH'],
+    discountPercent: 15,
+    recommendedFor: 'Annual preventive checkups & executive health baselines',
+  },
+  {
+    code: 'CARDIO-MET',
+    name: 'Cardiac & Metabolic Wellness Bundle',
+    tagline: 'Cardiovascular lipid risk profile paired with 3-month HbA1c glycemic average and CBC.',
+    testCodes: ['CBC', 'LIPID', 'HBA1C'],
+    discountPercent: 10,
+    recommendedFor: 'Heart health monitoring & metabolic screening',
+  },
+  {
+    code: 'THYROID-DM',
+    name: 'Thyroid & Diabetes Care Bundle',
+    tagline: 'Targeted endocrine screening measuring TSH hormone balance alongside HbA1c.',
+    testCodes: ['TSH', 'HBA1C'],
+    discountPercent: 10,
+    recommendedFor: 'Energy, weight, and endocrine follow-up visits',
+  },
+] as const;
+
+const selfCheckoutSchema = z.object({
+  branchId: z.string().min(1),
+  patientId: z.string().optional(),
+  packageCode: z.enum(['EXEC-FULL', 'CARDIO-MET', 'THYROID-DM']).optional(),
+  testCodes: z.array(z.string().min(1)).max(15).optional(),
+  paymentMode: z.enum(['CARD', 'MOBILE_BANKING', 'INSURANCE', 'PAY_AT_CLINIC']).default('CARD'),
+  referenceCode: z.string().max(80).optional(),
+  notes: z.string().max(300).optional(),
+});
+
+const selfPaySchema = z.object({
+  amountCents: z.number().int().positive(),
+  method: z.enum(['CARD', 'MOBILE_BANKING', 'INSURANCE']),
+  referenceCode: z.string().max(80).optional(),
+});
 
 const createInvoiceSchema = z.object({
   patientId: z.string().min(1),
@@ -64,6 +110,342 @@ export function deriveInvoiceStatus(totalCents: number, paidCents: number, refun
   if (netPaid < totalCents) return 'PARTIALLY_PAID';
   return 'PAID';
 }
+
+// Public catalog of diagnostic panels and curated preventive health packages with server-computed pricing
+billingRouter.get(
+  '/packages',
+  asyncHandler(async (_req, res) => {
+    const tests = await prisma.labTestCatalog.findMany({
+      where: { isActive: true },
+      orderBy: [{ category: 'asc' }, { priceCents: 'asc' }],
+    });
+
+    const testByCode = new Map(tests.map((t) => [t.code, t]));
+    const packages = CURATED_PACKAGES.map((pkg) => {
+      const includedTests = pkg.testCodes
+        .map((code) => testByCode.get(code))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t));
+      const subtotalCents = includedTests.reduce((sum, t) => sum + t.priceCents, 0);
+      const discountCents = Math.round((subtotalCents * pkg.discountPercent) / 100);
+      const netPriceCents = subtotalCents - discountCents;
+      return {
+        code: pkg.code,
+        name: pkg.name,
+        tagline: pkg.tagline,
+        recommendedFor: pkg.recommendedFor,
+        discountPercent: pkg.discountPercent,
+        subtotalCents,
+        discountCents,
+        netPriceCents,
+        tests: includedTests.map((t) => ({
+          id: t.id,
+          code: t.code,
+          name: t.name,
+          sampleType: t.sampleType,
+          turnaroundMinutes: t.turnaroundMinutes,
+          priceCents: t.priceCents,
+        })),
+      };
+    });
+
+    res.json({ data: { packages, tests } });
+  })
+);
+
+// End-to-end transactional self-service checkout: creates LabOrders + Invoice + optional instant Payment + HTML Email Receipt
+billingRouter.post(
+  '/self-checkout',
+  requireAuth,
+  requireRoles('PATIENT', 'RECEPTIONIST', 'SUPER_ADMIN'),
+  sensitiveWriteRateLimiter,
+  idempotencyMiddleware,
+  validate({ body: selfCheckoutSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof selfCheckoutSchema>;
+    const targetPatientId =
+      req.user!.role === 'PATIENT' ? req.user!.patientProfileId : body.patientId;
+
+    if (!targetPatientId) {
+      throw new BadRequestError('A valid patient profile is required to complete checkout.');
+    }
+    if (req.user!.role === 'PATIENT' && body.patientId && body.patientId !== req.user!.patientProfileId) {
+      throw new ForbiddenError('Patients can only purchase services for their own profile.', 'IDOR_BLOCKED');
+    }
+    if (req.user!.role === 'RECEPTIONIST') {
+      assertBranchScope(req.user!, body.branchId);
+    }
+
+    const pkgDef = body.packageCode ? CURATED_PACKAGES.find((p) => p.code === body.packageCode) : null;
+    const requestedCodes = Array.from(
+      new Set([...(pkgDef ? pkgDef.testCodes : []), ...(body.testCodes ?? [])].map((c) => c.trim().toUpperCase()))
+    );
+
+    if (requestedCodes.length === 0) {
+      throw new BadRequestError('Select at least one diagnostic test or preventive package to check out.');
+    }
+
+    const [patient, branch, catalogTests] = await Promise.all([
+      prisma.patientProfile.findUnique({ where: { id: targetPatientId } }),
+      prisma.branch.findUnique({ where: { id: body.branchId } }),
+      prisma.labTestCatalog.findMany({ where: { code: { in: requestedCodes }, isActive: true } }),
+    ]);
+
+    if (!patient) throw new NotFoundError('Patient profile not found');
+    if (!branch) throw new NotFoundError('Selected clinic branch not found');
+    if (catalogTests.length !== requestedCodes.length) {
+      throw new BadRequestError('One or more selected diagnostic test codes are unavailable or invalid.');
+    }
+
+    // Authoritative server-side integer-cent pricing (never trusts client amounts)
+    const subtotalCents = catalogTests.reduce((sum, t) => sum + t.priceCents, 0);
+    const pkgTestSet = new Set<string>(pkgDef ? pkgDef.testCodes : []);
+    const pkgEligibleSubtotal = pkgDef
+      ? catalogTests.filter((t) => pkgTestSet.has(t.code)).reduce((sum, t) => sum + t.priceCents, 0)
+      : 0;
+    const discountCents = pkgDef ? Math.round((pkgEligibleSubtotal * pkgDef.discountPercent) / 100) : 0;
+    const totalCents = subtotalCents - discountCents;
+    const payNow = body.paymentMode !== 'PAY_AT_CLINIC';
+    const paymentRef =
+      body.referenceCode?.trim() || `CP-PAY-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    const idempKey = req.header('idempotency-key')?.trim() || null;
+
+    const checkoutResult = await prisma.$transaction(async (tx) => {
+      const createdOrders = [];
+      for (const test of catalogTests) {
+        const order = await tx.labOrder.create({
+          data: {
+            orderNumber: generateLabOrderNumber(),
+            patientId: patient.id,
+            branchId: branch.id,
+            testId: test.id,
+            orderedById: req.user!.id,
+            priority: 'ROUTINE',
+            status: 'ORDERED',
+            clinicalIndication:
+              body.notes?.trim() ||
+              (pkgDef ? `Self-service purchase — ${pkgDef.name}` : 'Self-service diagnostic purchase'),
+            events: {
+              create: {
+                fromStatus: null,
+                toStatus: 'ORDERED',
+                actorId: req.user!.id,
+                notes: payNow
+                  ? `Purchased online (${body.paymentMode}, ref ${paymentRef})`
+                  : 'Ordered online (Pay at Clinic selected)',
+              },
+            },
+          },
+          include: { test: { select: { code: true, name: true, sampleType: true, turnaroundMinutes: true } } },
+        });
+        createdOrders.push(order);
+      }
+
+      const invoice = await tx.invoice.create({
+        data: {
+          invoiceNumber: generateInvoiceNumber(),
+          patientId: patient.id,
+          branchId: branch.id,
+          subtotalCents,
+          discountCents,
+          discountReason: pkgDef ? `${pkgDef.name} (${pkgDef.discountPercent}% bundle savings)` : null,
+          totalCents,
+          paidCents: payNow ? totalCents : 0,
+          refundedCents: 0,
+          balanceDueCents: payNow ? 0 : totalCents,
+          status: payNow ? 'PAID' : 'UNPAID',
+          createdById: req.user!.id,
+          items: {
+            create: createdOrders.map((ord) => {
+              const catalogRow = catalogTests.find((t) => t.id === ord.testId)!;
+              return {
+                type: 'LAB_TEST',
+                referenceId: ord.id,
+                description: `${catalogRow.name} (${catalogRow.code})`,
+                quantity: 1,
+                unitPriceCents: catalogRow.priceCents,
+                lineTotalCents: catalogRow.priceCents,
+              };
+            }),
+          },
+        },
+        include: { items: true, branch: { select: { id: true, code: true, name: true } } },
+      });
+
+      let transaction = null;
+      if (payNow) {
+        transaction = await tx.paymentTransaction.create({
+          data: {
+            invoiceId: invoice.id,
+            branchId: branch.id,
+            type: 'PAYMENT',
+            method: body.paymentMode as 'CARD' | 'MOBILE_BANKING' | 'INSURANCE',
+            amountCents: totalCents,
+            referenceCode: paymentRef,
+            idempotencyKey: idempKey ? `checkout:${invoice.id}:${idempKey}` : null,
+            recordedById: req.user!.id,
+          },
+        });
+      }
+
+      if (patient.userId) {
+        await enqueueNotification(tx, {
+          recipientUserId: patient.userId,
+          branchId: branch.id,
+          channel: 'EMAIL',
+          eventType: 'PAYMENT_RECEIVED',
+          title: payNow
+            ? `Order & Payment Confirmed — ${invoice.invoiceNumber}`
+            : `Diagnostic Order Placed — ${invoice.invoiceNumber}`,
+          message: payNow
+            ? `Thank you! Paid $${(totalCents / 100).toFixed(2)} via ${body.paymentMode} (Ref: ${paymentRef}) for ${createdOrders.length} diagnostic panel(s) at ${branch.name}. Walk into the lab desk anytime for sample barcoding.`
+            : `Your order for ${createdOrders.length} diagnostic panel(s) totaling $${(totalCents / 100).toFixed(2)} is confirmed at ${branch.name}. Settle at reception upon arrival.`,
+          metadata: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            orderNumbers: createdOrders.map((o) => o.orderNumber),
+            packageCode: pkgDef?.code ?? null,
+          },
+        });
+      }
+
+      await writeAuditLog(tx, {
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        branchId: branch.id,
+        entityType: 'Invoice',
+        entityId: invoice.id,
+        action: 'SELF_CHECKOUT',
+        afterState: {
+          invoiceNumber: invoice.invoiceNumber,
+          packageCode: pkgDef?.code ?? null,
+          orderCount: createdOrders.length,
+          totalCents,
+          discountCents,
+          paymentMode: body.paymentMode,
+          paid: payNow,
+        },
+        requestId: req.requestId,
+        ipAddress: req.ip,
+      });
+
+      return { invoice, orders: createdOrders, transaction };
+    });
+
+    for (const ord of checkoutResult.orders) {
+      emitLabUpdated(branch.id, null, 'lab:status-changed', {
+        labOrderId: ord.id,
+        orderNumber: ord.orderNumber,
+        status: 'ORDERED',
+      });
+    }
+
+    // Deliver the clinical HTML confirmation email immediately in non-test environments
+    if (process.env.NODE_ENV !== 'test') {
+      processPendingOutboxBatch(10).catch(() => {});
+    }
+
+    res.status(201).json({ data: checkoutResult });
+  })
+);
+
+// Patient online self-payment on their own unpaid / partially-paid invoice (IDOR-safe + row-locked)
+billingRouter.post(
+  '/invoices/:id/self-pay',
+  requireAuth,
+  requireRoles('PATIENT'),
+  sensitiveWriteRateLimiter,
+  idempotencyMiddleware,
+  validate({ body: selfPaySchema }),
+  asyncHandler(async (req, res) => {
+    const invoiceId = String(req.params.id);
+    const { amountCents, method, referenceCode } = req.body as z.infer<typeof selfPaySchema>;
+    const idempKey = req.header('idempotency-key')?.trim() || null;
+
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId} FOR UPDATE`;
+
+      const inv = await tx.invoice.findUnique({
+        where: { id: invoiceId },
+        include: { patient: true, branch: true },
+      });
+      if (!inv) throw new NotFoundError('Invoice not found');
+      if (inv.patientId !== req.user!.patientProfileId) {
+        throw new ForbiddenError('Access denied: invoice belongs to another patient.', 'IDOR_BLOCKED');
+      }
+      if (inv.status === 'VOID' || inv.status === 'REFUNDED' || inv.balanceDueCents <= 0) {
+        throw new BadRequestError('This invoice has no remaining payable balance.');
+      }
+      if (amountCents > inv.balanceDueCents) {
+        throw new BadRequestError(
+          `Payment amount (${amountCents} cents) exceeds remaining balance due (${inv.balanceDueCents} cents).`,
+          { balanceDueCents: inv.balanceDueCents },
+          'OVERPAYMENT_BLOCKED'
+        );
+      }
+
+      const ref = referenceCode?.trim() || `CP-WEB-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const paymentTx = await tx.paymentTransaction.create({
+        data: {
+          invoiceId: inv.id,
+          branchId: inv.branchId,
+          type: 'PAYMENT',
+          method,
+          amountCents,
+          referenceCode: ref,
+          idempotencyKey: idempKey ? `selfpay:${inv.id}:${idempKey}` : null,
+          recordedById: req.user!.id,
+        },
+      });
+
+      const nextPaid = inv.paidCents + amountCents;
+      const netPaid = nextPaid - inv.refundedCents;
+      const nextBalance = Math.max(0, inv.totalCents - netPaid);
+      const nextStatus = deriveInvoiceStatus(inv.totalCents, nextPaid, inv.refundedCents);
+
+      const updatedInvoice = await tx.invoice.update({
+        where: { id: inv.id },
+        data: {
+          paidCents: nextPaid,
+          balanceDueCents: nextBalance,
+          status: nextStatus,
+          version: { increment: 1 },
+        },
+        include: { items: true, transactions: { orderBy: { createdAt: 'desc' } } },
+      });
+
+      await enqueueNotification(tx, {
+        recipientUserId: req.user!.id,
+        branchId: inv.branchId,
+        channel: 'EMAIL',
+        eventType: 'PAYMENT_RECEIVED',
+        title: `Online Payment Receipt — ${inv.invoiceNumber}`,
+        message: `Paid $${(amountCents / 100).toFixed(2)} via ${method} (Ref: ${ref}) at ${inv.branch.name}. Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
+        metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, transactionId: paymentTx.id },
+      });
+
+      await writeAuditLog(tx, {
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        branchId: inv.branchId,
+        entityType: 'Invoice',
+        entityId: inv.id,
+        action: 'PATIENT_SELF_PAY',
+        beforeState: { paidCents: inv.paidCents, balanceDueCents: inv.balanceDueCents, status: inv.status },
+        afterState: { paidCents: nextPaid, balanceDueCents: nextBalance, status: nextStatus, amountCents, method },
+        requestId: req.requestId,
+        ipAddress: req.ip,
+      });
+
+      return { invoice: updatedInvoice, transaction: paymentTx };
+    });
+
+    if (process.env.NODE_ENV !== 'test') {
+      processPendingOutboxBatch(10).catch(() => {});
+    }
+
+    res.status(201).json({ data: result });
+  })
+);
 
 billingRouter.get(
   '/invoices',
@@ -329,11 +711,11 @@ billingRouter.post(
         await enqueueNotification(tx, {
           recipientUserId: inv.patient.userId,
           branchId: inv.branchId,
-          channel: 'IN_APP',
+          channel: 'EMAIL',
           eventType: 'PAYMENT_RECEIVED',
           title: `Payment Receipt — ${inv.invoiceNumber}`,
           message: `Received $${(amountCents / 100).toFixed(2)} via ${method}. Remaining balance: $${(nextBalance / 100).toFixed(2)}.`,
-          metadata: { invoiceId: inv.id, transactionId: paymentTx.id },
+          metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, transactionId: paymentTx.id },
         });
       }
 
