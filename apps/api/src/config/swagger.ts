@@ -176,8 +176,11 @@ export const swaggerSpec = {
     '/billing/self-checkout': {
       post: { tags: ['Billing Ledger'], summary: 'Transactional self-service checkout creating lab orders, invoice, optional instant payment, and email receipt', parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Order & receipt created' } } },
     },
+    '/billing/invoices/{id}/verify-payment': {
+      post: { tags: ['Billing Ledger'], summary: 'Step 1 of 2: Server-side pre-payment verification gate (checks UHID match, balance ceiling, unique cash/POS voucher reference, optimistic version, and high-value cash RBAC, issuing a 5-minute HMAC verificationToken)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Signed verification token & verified payment summary' }, 400: { description: 'UHID mismatch or overpayment blocked' }, 403: { description: 'High-value cash requires Finance Admin or IDOR blocked' }, 409: { description: 'Duplicate receipt/voucher reference or optimistic lock conflict' } } },
+    },
     '/billing/invoices/{id}/self-pay': {
-      post: { tags: ['Billing Ledger'], summary: 'Patient online self-payment on their own unpaid invoice (IDOR-safe, row-locked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Payment posted' }, 403: { description: 'IDOR blocked' } } },
+      post: { tags: ['Billing Ledger'], summary: 'Step 2 of 2: Patient online self-payment requiring signed verificationToken (IDOR-safe, row-locked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Verified payment posted' }, 400: { description: 'Verification token missing/expired/mismatched' }, 403: { description: 'IDOR blocked' } } },
     },
     '/billing/invoices': {
       get: { tags: ['Billing Ledger'], summary: 'List invoices with line items and payment/refund ledger', responses: { 200: { description: 'Invoices' } } },
@@ -187,7 +190,7 @@ export const swaggerSpec = {
       patch: { tags: ['Billing Ledger'], summary: 'Apply authorized discount with optimistic locking & balance invariant checks (FINANCE_ADMIN)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Discount applied' } } },
     },
     '/billing/invoices/{id}/payments': {
-      post: { tags: ['Billing Ledger'], summary: 'Record partial or full payment (row-locked, overpayment-blocked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Payment recorded' } } },
+      post: { tags: ['Billing Ledger'], summary: 'Step 2 of 2: Record verified partial or full payment requiring HMAC verificationToken from /verify-payment (row-locked, duplicate-voucher-blocked, overpayment-blocked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Verified payment recorded' }, 400: { description: 'Verification required or mismatch' }, 409: { description: 'Invoice stale or duplicate voucher reference' } } },
     },
     '/billing/invoices/{id}/refunds': {
       post: { tags: ['Billing Ledger'], summary: 'Record audited partial or full refund (FINANCE_ADMIN, over-refund blocked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Refund recorded' } } },
