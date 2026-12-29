@@ -11,6 +11,8 @@ export function getSocket(): Socket {
       autoConnect: false,
       transports: ['websocket', 'polling'],
       withCredentials: true,
+      reconnectionAttempts: 2,
+      reconnectionDelay: 2500,
     });
   }
   return socket;
