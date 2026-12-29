@@ -182,7 +182,32 @@ export const swaggerSpec = {
       post: { tags: ['Billing Ledger'], summary: 'Record audited partial or full refund (FINANCE_ADMIN, over-refund blocked, idempotent)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { $ref: '#/components/parameters/IdempotencyKey' }], responses: { 201: { description: 'Refund recorded' } } },
     },
     '/notifications': {
-      get: { tags: ['Notifications & Outbox'], summary: 'Fetch user notification inbox', responses: { 200: { description: 'Notifications' } } },
+      get: { tags: ['Notifications & Outbox'], summary: 'Fetch user notification inbox (includes rendered email delivery metadata)', responses: { 200: { description: 'Notifications' } } },
+    },
+    '/notifications/email-status': {
+      get: { tags: ['Notifications & Outbox'], summary: 'Inspect active clinical email transport mode (resend, smtp, or sandbox-preview)', responses: { 200: { description: 'Transport status' } } },
+    },
+    '/notifications/test-email': {
+      post: {
+        tags: ['Notifications & Outbox'],
+        summary: 'Dispatch a live clinical email through the Transactional Outbox (Resend / SMTP / RFC-2822 Sandbox Preview)',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  recipientEmail: { type: 'string', example: 'admin@carepulse.health' },
+                  subject: { type: 'string', example: 'CarePulse Email Notification Verification' },
+                  message: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: 'Email queued, dispatched, and delivery metadata returned' }, 403: { description: 'Open-relay prevented for non-Super Admin external target' } },
+      },
     },
     '/notifications/outbox': {
       get: { tags: ['Notifications & Outbox'], summary: 'Inspect Transactional Outbox delivery statuses across branches', responses: { 200: { description: 'Outbox records' } } },

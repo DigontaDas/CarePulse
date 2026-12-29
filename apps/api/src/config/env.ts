@@ -25,6 +25,16 @@ const envSchema = z
       .default('false')
       .transform((v) => v === 'true'),
     OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(4000),
+    SMTP_HOST: z.string().optional().default(''),
+    SMTP_PORT: z.coerce.number().int().positive().default(587),
+    SMTP_SECURE: z
+      .string()
+      .default('false')
+      .transform((v) => v === 'true'),
+    SMTP_USER: z.string().optional().default(''),
+    SMTP_PASS: z.string().optional().default(''),
+    SMTP_FROM: z.string().default('CarePulse Clinical Alerts <no-reply@carepulse.health>'),
+    RESEND_API_KEY: z.string().optional().default(''),
   })
   .superRefine((val, ctx) => {
     if (val.NODE_ENV === 'production') {

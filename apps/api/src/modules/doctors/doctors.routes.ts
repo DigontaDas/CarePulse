@@ -266,7 +266,7 @@ doctorsRouter.post(
           await enqueueNotification(tx, {
             recipientUserId: appt.patient.userId,
             branchId: appt.branchId,
-            channel: 'SMS',
+            channel: 'EMAIL',
             eventType: 'SCHEDULE_OVERRIDE_ALERT',
             title: `Schedule Update: ${doctor.user.fullName}`,
             message: `Your appointment (${appt.bookingCode}) on ${appt.slotStart.toISOString().slice(0, 16).replace('T', ' ')} UTC requires rescheduling due to: ${body.reason}. Please pick a new slot or wait for reception assistance.`,
