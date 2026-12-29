@@ -40,13 +40,22 @@ function setRefreshCookie(res: Response, token: string, expiresAt: Date) {
 }
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
+  email: z.string().email().max(180),
+  password: z.string().min(6).max(128),
 });
 
+const strongPasswordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(128, 'Password must not exceed 128 characters')
+  .refine(
+    (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /\d/.test(pw) && /[^A-Za-z0-9]/.test(pw),
+    'Password must include uppercase, lowercase, a number, and a special character'
+  );
+
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  email: z.string().email().max(180),
+  password: strongPasswordSchema,
   fullName: z.string().min(2).max(120),
   phone: z.string().min(7).max(24),
   dateOfBirth: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date of birth'),
@@ -63,7 +72,10 @@ authRouter.post(
   validate({ body: loginSchema }),
   asyncHandler(async (req, res) => {
     const { email, password } = req.body as z.infer<typeof loginSchema>;
-    const result = await loginWithEmailPassword(email, password);
+    const result = await loginWithEmailPassword(email, password, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
     setRefreshCookie(res, result.rawRefreshToken, result.expiresAt);
     res.json({
       data: {

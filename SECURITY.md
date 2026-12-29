@@ -17,9 +17,16 @@ CarePulse handles simulated Protected Health Information (PHI), multi-branch cli
 
 1. **Authentication & Session Security**
    - Passwords hashed with `bcryptjs` (cost factor 12) + constant-time login response to prevent user enumeration.
+   - Strict NIST/OWASP password policy on registration (`8–128 chars` requiring uppercase, lowercase, number, and symbol; `128`-char cap prevents bcrypt CPU DoS).
+   - Per-account brute-force lockout (`5` consecutive failed attempts → temporary `429 ACCOUNT_TEMPORARILY_LOCKED`) plus immutable `LOGIN_FAILED` / `ACCOUNT_LOCKED` / `TOKEN_REUSE_DETECTED` security audit events.
    - Short-lived JWT access tokens pinned explicitly to `HS256` (`algorithms: ['HS256']`), stored exclusively in memory on the client (never `localStorage` or `sessionStorage`).
    - Rotating SHA-256 hashed `httpOnly` refresh cookies (`SameSite`, `Secure` in production) with automatic token-reuse revocation across the entire token family.
-   - Strict rate limiting on `/api/v1/auth/login`, `/register`, and `/refresh`.
+   - Multi-tier rate limiting (`apiRateLimiter`, `authRateLimiter`, and `sensitiveWriteRateLimiter` on checkout, self-pay, deletion, and email dispatch).
+   - Two-step verified self-service account deletion (`DELETE /api/v1/auth/me`: password + exact phrase `"DELETE MY ACCOUNT"` + sole-Super-Admin lockout protection + GDPR PII anonymization).
+2. **Input, CSRF & Edge Hardening**
+   - `csrfOriginGuard` blocks cross-origin browser `POST`/`PUT`/`PATCH`/`DELETE` requests whose `Origin` header does not match the strict `CORS_ORIGIN` allowlist (`403 CSRF_ORIGIN_REJECTED`).
+   - `sanitizeInputMiddleware` strips prototype pollution keys (`__proto__`, `constructor`, `prototype`), null bytes (`\u0000`), and collapses duplicate HTTP Parameter Pollution query strings before validation.
+   - Next.js Edge Middleware (`apps/web/src/middleware.ts`) emits `X-Request-Id`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-site`, `X-Permitted-Cross-Domain-Policies: none`, and `Cache-Control: no-store` on `/dashboard/*`.
 2. **Authorization, Branch Isolation & Minimum-Necessary PHI**
    - Server-side 7-role RBAC (`PATIENT`, `RECEPTIONIST`, `DOCTOR`, `LAB_TECH`, `PATHOLOGIST`, `FINANCE_ADMIN`, `SUPER_ADMIN`) verified on every API endpoint.
    - Cross-branch guards (`assertBranchScope`) preventing branch-bound staff from mutating or reading another branch's records (`403 CROSS_BRANCH_DENIED`).

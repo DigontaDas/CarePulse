@@ -5,6 +5,7 @@ import { prisma } from '../../config/prisma.js';
 import { assertBranchScope, requireAuth, requireRoles } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/errorHandler.js';
 import { idempotencyMiddleware } from '../../middleware/idempotency.js';
+import { sensitiveWriteRateLimiter } from '../../middleware/rateLimiter.js';
 import { validate } from '../../middleware/validate.js';
 import { generateInvoiceNumber, generateLabOrderNumber } from '../../utils/codes.js';
 import {
@@ -156,6 +157,7 @@ billingRouter.post(
   '/self-checkout',
   requireAuth,
   requireRoles('PATIENT', 'RECEPTIONIST', 'SUPER_ADMIN'),
+  sensitiveWriteRateLimiter,
   idempotencyMiddleware,
   validate({ body: selfCheckoutSchema }),
   asyncHandler(async (req, res) => {
@@ -351,6 +353,7 @@ billingRouter.post(
   '/invoices/:id/self-pay',
   requireAuth,
   requireRoles('PATIENT'),
+  sensitiveWriteRateLimiter,
   idempotencyMiddleware,
   validate({ body: selfPaySchema }),
   asyncHandler(async (req, res) => {

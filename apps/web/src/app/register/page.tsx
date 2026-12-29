@@ -131,15 +131,17 @@ export default function RegisterPage() {
 
             <div>
               <label htmlFor="reg-password" className="block text-xs font-semibold text-ink">
-                Password (min 8 chars)
+                Strong Password (8+ chars, A-z, 0-9, symbol)
               </label>
               <input
                 id="reg-password"
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="e.g., CarePulse@2026"
                 className="mt-1.5 w-full rounded-xl border border-border bg-surface-subtle/50 px-3 py-2 text-sm outline-none focus:border-[#04392C] focus:bg-white"
               />
             </div>
