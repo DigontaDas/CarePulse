@@ -242,6 +242,15 @@ export interface Invoice {
   }>;
 }
 
+export interface EmailDeliveryMetadata {
+  mode: 'resend' | 'smtp' | 'sandbox-preview';
+  recipientEmail: string;
+  subject: string;
+  messageId: string;
+  sentAt: string;
+  htmlPreview: string;
+}
+
 export interface NotificationItem {
   id: string;
   channel: string;
@@ -253,6 +262,10 @@ export interface NotificationItem {
   readAt: string | null;
   sentAt: string | null;
   createdAt: string;
+  metadata?: {
+    emailDelivery?: EmailDeliveryMetadata;
+    [key: string]: unknown;
+  } | null;
   recipientUser?: { fullName: string; email: string; role: string };
   branch?: { code: string; name: string } | null;
 }
