@@ -1,7 +1,7 @@
 # CarePulse — Multi-Branch Healthcare & Diagnostic Center Operations Platform
 
-[![CarePulse CI](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/ci.yml/badge.svg)](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/ci.yml)
-[![Security Hygiene](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/security.yml/badge.svg)](https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business/actions/workflows/security.yml)
+[![CarePulse CI](https://github.com/DigontaDas/CarePulse/actions/workflows/ci.yml/badge.svg)](https://github.com/DigontaDas/CarePulse/actions/workflows/ci.yml)
+[![Security Hygiene](https://github.com/DigontaDas/CarePulse/actions/workflows/security.yml/badge.svg)](https://github.com/DigontaDas/CarePulse/actions/workflows/security.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-04392C?style=flat-square)
 ![Express + Prisma](https://img.shields.io/badge/Express%20%2B%20Prisma-PostgreSQL%2017-0E7490?style=flat-square)
 ![Tests](https://img.shields.io/badge/Vitest-9%20Suites%20%7C%2017%20Passed-16A34A?style=flat-square)
@@ -44,7 +44,7 @@
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/DigontaDas/A-Growing-Healthcare-Diagnostic-Center-Business.git carepulse
+git clone https://github.com/DigontaDas/CarePulse.git carepulse
 cd carepulse
 npm install
 ```
@@ -132,12 +132,8 @@ Out of the box, CarePulse dispatches clinical emails through the **Transactional
 
 ---
 
-## Architecture, Governance & Submission Documentation
+## API Docs & Schema
 
-- **[End-to-End System & Business Workflow Guide](docs/WORKFLOW_GUIDE.md)**
-- **[Entity Relationship Diagram & Indexing Guide](docs/ERD.md)**
-- **[Submission Explanation (Google Doc Ready)](docs/SUBMISSION_DOC.md)**
-- **[Cloud Deployment Guide (Vercel + Render + Supabase)](docs/DEPLOYMENT.md)**
-- **[Contributing & Git Flow Branching Guide](CONTRIBUTING.md)**
-- **[Security Policy & PHI Controls](SECURITY.md)**
-- **[Release Changelog (`v1.0.0`)](CHANGELOG.md)**
+- **Interactive Swagger UI:** `/api/docs`
+- **OpenAPI 3.0 JSON (Postman-importable):** `/api/docs.json`
+- **Database Schema:** [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma)
